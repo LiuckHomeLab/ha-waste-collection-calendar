@@ -33,7 +33,7 @@ schema settimanale approssimato.
 |---|---|
 | `sensor.rifiuti_oggi` | Numero di tipi raccolti oggi; attributo `rifiuti` con la lista (es. `["secco", "umido"]`) |
 | `sensor.rifiuti_domani` | Come sopra, per domani — pensato per la notifica serale "porta fuori" |
-| `sensor.prossima_raccolta_rifiuti` | Data della prossima raccolta (da domani in poi), con attributi `rifiuti` e `giorni` |
+| `sensor.prossima_raccolta_rifiuti` | Data della prossima raccolta (da domani in poi), con attributi `rifiuti`, `giorni`, `prossime_raccolte` (le prossime 8) e `calendario_fino_a` |
 | `calendar.raccolta_rifiuti` | Un evento giornaliero per ogni giorno di raccolta: titolo con i tipi (es. *Plastica + Carta*), descrizione con tipi da portare fuori e comune/zona |
 | `button.rifiuti_invia_notifica` | Invia subito la notifica per domani (prova) |
 | `sensor.bidone_raccolta` | Conferma bidone: `da_confermare` / `fuori` / `rientrato` / `nessuna_raccolta`, con attributi data, tipi, azione richiesta e orari di conferma |
@@ -185,7 +185,9 @@ nel file (`X-WR-TIMEZONE`) con suggerimento di aggiornamento ogni
 L'integrazione registra automaticamente la card **Waste Collection Calendar**,
 disponibile nel selettore card di Lovelace. Mostra cosa portare fuori
 stasera, quando diversa da domani la prossima raccolta e la conferma
-bidone fuori/rientrato:
+bidone fuori/rientrato. **Tenendo premuta la card** si apre una modale
+con le prossime raccolte, raggruppate per settimana e con lo stato di
+conferma della prima:
 
 - **Bidone <tipo> da confermare fuori** (chip di avviso, solo per i
   tipi configurati con bidone) con pulsante

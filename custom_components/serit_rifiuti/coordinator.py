@@ -220,14 +220,37 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self, from_date: datetime.date
     ) -> tuple[datetime.date, list[str]] | None:
         """Prossima data con raccolta (da from_date inclusa) e i suoi tipi."""
-        if not self.data:
-            return None
+        upcoming = self.upcoming_collections(from_date, limit=1)
+        return upcoming[0] if upcoming else None
+
+    def upcoming_collections(
+        self, from_date: datetime.date, limit: int = 8
+    ) -> list[tuple[datetime.date, list[str]]]:
+        """Prossime raccolte da from_date inclusa, al massimo limit."""
+        if not self.data or limit <= 0:
+            return []
+        result: list[tuple[datetime.date, list[str]]] = []
         for offset in range(0, 370):
             date = from_date + datetime.timedelta(days=offset)
             types = self.collections_on(date)
             if types:
-                return date, types
-        return None
+                result.append((date, types))
+                if len(result) >= limit:
+                    break
+        return result
+
+    @property
+    def calendar_until(self) -> datetime.date | None:
+        """Ultima data presente nel calendario scaricato, se nota."""
+        if not self.data:
+            return None
+        dates = []
+        for value in self.data.get("days", {}):
+            try:
+                dates.append(datetime.date.fromisoformat(value))
+            except (TypeError, ValueError):
+                continue
+        return max(dates) if dates else None
 
 
     # -- raccolte in finestra / export ICS -----------------------------

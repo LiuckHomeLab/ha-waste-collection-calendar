@@ -143,14 +143,27 @@ class ProssimaRaccoltaSensor(SeritRifiutiSensorBase):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        nxt = self._next
-        if not nxt:
-            return {"rifiuti": [], "zona": self.coordinator.zona}
-        date, types = nxt
+        tomorrow = dt_util.now().date() + datetime.timedelta(days=1)
+        upcoming = self.coordinator.upcoming_collections(tomorrow, limit=8)
+        calendar_until = self.coordinator.calendar_until
+        common = {
+            "comune": self.coordinator.comune,
+            "zona": self.coordinator.zona,
+            "prossime_raccolte": [
+                {"data": date.isoformat(), "rifiuti": types}
+                for date, types in upcoming
+            ],
+            "calendario_fino_a": (
+                calendar_until.isoformat() if calendar_until else None
+            ),
+        }
+        if not upcoming:
+            return {"rifiuti": [], **common}
+        date, types = upcoming[0]
         return {
             "rifiuti": types,
             "giorni": (date - dt_util.now().date()).days,
-            "zona": self.coordinator.zona,
+            **common,
         }
 
 

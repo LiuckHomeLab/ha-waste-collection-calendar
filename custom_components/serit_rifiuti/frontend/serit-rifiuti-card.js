@@ -3,6 +3,8 @@
 // sensore bidone è presente, lo stato di conferma fuori/rientrato con i
 // pulsanti per segnarlo (render approvato il 19/12/2026; chip senza
 // duplicazione dei tipi, render approvato il 20/12/2026).
+// Pressione lunga sulla card: modale con le prossime raccolte
+// (render approvato il 20/12/2026).
 //
 // Configurazione:
 //   type: custom:serit-rifiuti-card
@@ -24,6 +26,8 @@
 // chip né pulsanti; se mancano i pulsanti bidone usa i servizi
 // serit_rifiuti.segna_bidone_fuori / segna_bidone_rientrato /
 // annulla_conferma_bidone.
+
+const CARD_VERSION = "1.5.4";
 
 const ICONE = {
   plastica: "🧴",
@@ -91,6 +95,18 @@ function dataBreve(iso) {
   });
 }
 
+function dataLunga(iso) {
+  return new Date(`${iso}T00:00:00`).toLocaleDateString("it-IT", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+}
+
+function maiuscola(value) {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+}
+
 class SeritRifiutiCard extends HTMLElement {
   constructor() {
     super();
@@ -98,6 +114,9 @@ class SeritRifiutiCard extends HTMLElement {
     this._config = {};
     this._lastRender = "";
     this._hasActions = false;
+    this._modalOpen = false;
+    this._pressTimer = null;
+    this._pressStart = null;
   }
 
   static getStubConfig() {
@@ -176,6 +195,150 @@ class SeritRifiutiCard extends HTMLElement {
     } catch (err) {
       riabilita();
     }
+  }
+
+  _openModal() {
+    if (!this._modalOpen) {
+      this._modalOpen = true;
+      this._lastRender = "";
+      this._render();
+    }
+  }
+
+  _closeModal() {
+    if (this._modalOpen) {
+      this._modalOpen = false;
+      this._lastRender = "";
+      this._render();
+    }
+  }
+
+  _cancelPress() {
+    if (this._pressTimer) clearTimeout(this._pressTimer);
+    this._pressTimer = null;
+    this._pressStart = null;
+    const card = this.shadowRoot.querySelector("ha-card");
+    if (card) card.classList.remove("pressing");
+  }
+
+  _bindLongPress(card) {
+    if (!card) return;
+    card.addEventListener("pointerdown", (event) => {
+      if (event.target.closest("button") || this._modalOpen) return;
+      this._pressStart = { x: event.clientX, y: event.clientY };
+      card.classList.add("pressing");
+      this._pressTimer = setTimeout(() => {
+        this._pressTimer = null;
+        card.classList.remove("pressing");
+        this._openModal();
+      }, 550);
+    });
+    card.addEventListener("pointermove", (event) => {
+      if (!this._pressStart) return;
+      if (
+        Math.abs(event.clientX - this._pressStart.x) > 10 ||
+        Math.abs(event.clientY - this._pressStart.y) > 10
+      ) {
+        this._cancelPress();
+      }
+    });
+    ["pointerup", "pointercancel", "pointerleave"].forEach((name) =>
+      card.addEventListener(name, () => this._cancelPress())
+    );
+    card.addEventListener("contextmenu", (event) => event.preventDefault());
+  }
+
+  _modalHtml(nextObj, bidoneObj, statoBidone, oggi, oggiIso) {
+    if (!this._modalOpen) return "";
+    const attrs = (nextObj && nextObj.attributes) || {};
+    let raccolte = Array.isArray(attrs.prossime_raccolte)
+      ? attrs.prossime_raccolte.filter((r) => r && r.data)
+      : [];
+    if (!raccolte.length && nextObj && nextObj.state && attrs.rifiuti) {
+      raccolte = [{ data: nextObj.state, rifiuti: attrs.rifiuti }];
+    }
+    const bidoneAttrs = (bidoneObj && bidoneObj.attributes) || {};
+    const luogo = [bidoneAttrs.comune || attrs.comune, bidoneAttrs.zona || attrs.zona]
+      .filter(Boolean)
+      .join(" · ");
+    const domenica = new Date(oggi);
+    domenica.setDate(oggi.getDate() + ((7 - oggi.getDay()) % 7));
+    const domenicaProssima = new Date(domenica);
+    domenicaProssima.setDate(domenica.getDate() + 7);
+
+    let gruppoCorrente = "";
+    const eventi = raccolte.map((raccolta, index) => {
+      const dataRaccolta = new Date(`${raccolta.data}T00:00:00`);
+      const sera = new Date(dataRaccolta);
+      sera.setDate(sera.getDate() - 1);
+      const seraIso = isoLocale(sera);
+      const gruppo =
+        sera <= domenica
+          ? "Questa settimana"
+          : sera <= domenicaProssima
+            ? "Settimana prossima"
+            : maiuscola(
+                sera.toLocaleDateString("it-IT", { month: "long", year: "numeric" })
+              );
+      const intestazione =
+        gruppo !== gruppoCorrente
+          ? `<div class="week">${escapeHtml(gruppo)}</div>`
+          : "";
+      gruppoCorrente = gruppo;
+      const domani = new Date(oggi);
+      domani.setDate(domani.getDate() + 1);
+      const quandoSera =
+        seraIso === oggiIso
+          ? "Stasera"
+          : seraIso === isoLocale(domani)
+            ? "Domani sera"
+            : `${maiuscola(sera.toLocaleDateString("it-IT", { weekday: "long" }))} sera`;
+      let stato = "Programmata";
+      let classeStato = "future";
+      if (raccolta.data === bidoneAttrs.data_raccolta) {
+        if (statoBidone === "da_confermare") {
+          stato = "Da confermare fuori";
+          classeStato = "pending";
+        } else if (statoBidone === "fuori") {
+          stato = "✓ Fuori confermato";
+          classeStato = "ok";
+        } else if (statoBidone === "rientrato") {
+          stato = "Bidone rientrato";
+          classeStato = "future";
+        }
+      }
+      return `${intestazione}<div class="event${index === 0 ? " next" : ""}">
+        <div class="date"><b>${sera.getDate()}</b><span>${escapeHtml(
+          sera.toLocaleDateString("it-IT", { weekday: "short", month: "short" })
+        )}</span></div>
+        <div class="info">
+          <div class="when">${escapeHtml(quandoSera)} · raccolta ${escapeHtml(dataLunga(raccolta.data))}</div>
+          <div class="types">${escapeHtml(elencoTipi(raccolta.rifiuti || []))}</div>
+          <span class="state ${classeStato}">${escapeHtml(stato)}</span>
+        </div>
+      </div>`;
+    }).join("");
+    const finoA = attrs.calendario_fino_a;
+    const avviso =
+      raccolte.length < 8 && finoA
+        ? `<div class="notice">Calendario disponibile fino al ${escapeHtml(
+            dataLunga(finoA)
+          )}: appena pubblicato quello successivo, qui compariranno automaticamente anche le raccolte seguenti.</div>`
+        : "";
+    const contenuto = eventi || `<div class="empty">Nessuna prossima raccolta disponibile.</div>`;
+    return `<div class="scrim" data-close-scrim>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="waste-modal-title">
+        <div class="handle"></div>
+        <div class="mhead">
+          <div class="micon">♻</div>
+          <div><h2 id="waste-modal-title">Prossime raccolte</h2>
+          <p>${escapeHtml(luogo ? `${luogo} · da portare fuori la sera prima` : "Da portare fuori la sera prima")}</p></div>
+          <button type="button" class="x" data-close aria-label="Chiudi">×</button>
+        </div>
+        ${contenuto}${avviso}
+        <button type="button" class="close" data-close>Chiudi</button>
+      </section>
+    </div>`;
   }
 
   _render() {
@@ -342,7 +505,12 @@ class SeritRifiutiCard extends HTMLElement {
 
     const html = `
       <style>
-        ha-card { padding: 12px 16px; border-radius: 24px; overflow: hidden; box-sizing: border-box; }
+        ha-card {
+          padding: 12px 16px; border-radius: 24px; overflow: hidden;
+          box-sizing: border-box; user-select: none; -webkit-user-select: none;
+          touch-action: manipulation; transition: transform .15s, border-color .15s;
+        }
+        ha-card.pressing { transform: scale(.985); border-color: var(--success-color, #4caf50); }
         .row { display: flex; align-items: center; gap: 14px; }
         .icon {
           --mdc-icon-size: 40px;
@@ -396,8 +564,69 @@ class SeritRifiutiCard extends HTMLElement {
           color: var(--primary-text-color);
         }
         .actions button:disabled { opacity: 0.55; cursor: default; }
+        .scrim {
+          position: fixed; inset: 0; z-index: 999; background: rgba(0,0,0,.68);
+          display: flex; align-items: flex-end; justify-content: center;
+        }
+        .modal {
+          width: min(560px, 100%); max-height: 88dvh; overflow: auto;
+          background: var(--card-background-color, #1b2027);
+          color: var(--primary-text-color); border-top: 1px solid var(--divider-color, #39434f);
+          border-radius: 28px 28px 0 0; padding: 10px 16px 18px;
+          box-shadow: 0 -18px 44px rgba(0,0,0,.55); box-sizing: border-box;
+        }
+        .handle { width: 44px; height: 5px; border-radius: 99px; background: var(--disabled-text-color, #4a545f); margin: 2px auto 14px; }
+        .mhead { display: flex; align-items: flex-start; gap: 12px; }
+        .micon {
+          width: 42px; height: 42px; border-radius: 14px; flex: 0 0 auto;
+          background: rgba(76,175,80,.18); color: var(--success-color, #62d977);
+          display: grid; place-items: center; font-size: 28px;
+        }
+        .mhead h2 { font-size: 20px; margin: 0; }
+        .mhead p { color: var(--secondary-text-color); font-size: 13px; margin: 3px 0 0; }
+        .x {
+          margin-left: auto; width: 38px; height: 38px; border: 0; border-radius: 50%;
+          background: var(--secondary-background-color, #2a313b);
+          color: var(--primary-text-color); font-size: 22px; cursor: pointer; flex: 0 0 auto;
+        }
+        .week {
+          color: var(--secondary-text-color); font-size: 12px; font-weight: 800;
+          letter-spacing: .08em; text-transform: uppercase; margin: 20px 2px 8px;
+        }
+        .event {
+          display: flex; gap: 13px; align-items: center;
+          background: var(--secondary-background-color, #232932);
+          border: 1px solid var(--divider-color, #303844);
+          border-radius: 18px; padding: 13px; margin-top: 9px;
+        }
+        .event.next { border-color: var(--warning-color, #8a6420); }
+        .date {
+          width: 58px; flex: 0 0 auto; text-align: center;
+          background: var(--card-background-color, #171c22);
+          border-radius: 14px; padding: 8px 4px;
+        }
+        .date b { display: block; font-size: 20px; line-height: 1; }
+        .date span { display: block; color: var(--secondary-text-color); font-size: 11.5px; margin-top: 4px; text-transform: capitalize; }
+        .info { min-width: 0; flex: 1; }
+        .when { font-size: 13px; color: var(--secondary-text-color); }
+        .types { font-size: 16px; font-weight: 740; margin-top: 2px; line-height: 1.3; }
+        .state { display: inline-block; margin-top: 7px; border-radius: 999px; padding: 3px 9px; font-size: 12px; font-weight: 750; }
+        .state.pending { background: rgba(255,152,0,.22); color: var(--warning-color, #ffb74d); }
+        .state.future { background: rgba(144,164,174,.22); color: var(--secondary-text-color, #b9c7d6); }
+        .state.ok { background: rgba(76,175,80,.22); color: var(--success-color, #81c784); }
+        .notice {
+          margin-top: 16px; background: rgba(76,175,80,.12);
+          border: 1px solid rgba(76,175,80,.35); color: var(--primary-text-color);
+          border-radius: 16px; padding: 12px 13px; font-size: 13px; line-height: 1.4;
+        }
+        .empty { color: var(--secondary-text-color); padding: 22px 4px 8px; }
+        .close {
+          width: 100%; border: 1px solid var(--divider-color, #3a4656); border-radius: 15px;
+          padding: 13px; margin-top: 16px; background: var(--secondary-background-color, #26313d);
+          color: var(--primary-text-color); font: inherit; font-weight: 760; cursor: pointer;
+        }
       </style>
-      <ha-card>
+      <ha-card aria-label="${escapeHtml(this._config.title)}. Tieni premuto per le prossime raccolte">
         <div class="row">
           <ha-icon class="icon" icon="mdi:recycle"></ha-icon>
           <div class="texts">
@@ -408,6 +637,7 @@ class SeritRifiutiCard extends HTMLElement {
         </div>
         ${azioniHtml}
       </ha-card>
+      ${this._modalHtml(nextObj, bidoneObj, statoBidone, oggi, oggiIso)}
     `;
     if (html !== this._lastRender) {
       this._lastRender = html;
@@ -420,17 +650,29 @@ class SeritRifiutiCard extends HTMLElement {
           this._azioneBidone(b.dataset.azione, pulsanti)
         )
       );
+      this._bindLongPress(this.shadowRoot.querySelector("ha-card"));
+      this.shadowRoot.querySelectorAll("[data-close]").forEach((b) =>
+        b.addEventListener("click", () => this._closeModal())
+      );
+      const scrim = this.shadowRoot.querySelector("[data-close-scrim]");
+      if (scrim) {
+        scrim.addEventListener("click", (event) => {
+          if (event.target === scrim) this._closeModal();
+        });
+      }
     }
   }
 }
 
-customElements.define("serit-rifiuti-card", SeritRifiutiCard);
+if (!customElements.get("serit-rifiuti-card")) {
+  customElements.define("serit-rifiuti-card", SeritRifiutiCard);
+}
 
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: "serit-rifiuti-card",
   name: "Waste Collection Calendar",
   description:
-    "Cosa portare fuori stasera, prossima raccolta e conferma bidone fuori/rientrato (integrazione Waste Collection Calendar).",
+    "Cosa portare fuori stasera, conferma bidone e prossime raccolte con pressione lunga (integrazione Waste Collection Calendar).",
   preview: false,
 });

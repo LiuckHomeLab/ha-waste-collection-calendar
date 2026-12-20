@@ -31,17 +31,38 @@ class FakeButton {
   }
 }
 
+class FakeElement {
+  constructor() {
+    this.classList = { add() {}, remove() {} };
+    this._listeners = {};
+  }
+  addEventListener(event, fn) {
+    this._listeners[event] = fn;
+  }
+}
+
 class FakeShadow {
   set innerHTML(html) {
     this._html = html;
     this._buttons = [
       ...html.matchAll(/data-azione="(\w+)">([^<]+)<\/button>/g),
     ].map((m) => new FakeButton(m[1], m[2]));
+    this._closeButtons = [...html.matchAll(/data-close/g)].map(
+      () => new FakeButton("", "")
+    );
+    this._card = new FakeElement();
+    this._scrim = html.includes("data-close-scrim") ? new FakeElement() : null;
   }
   get innerHTML() {
     return this._html || "";
   }
-  querySelectorAll() {
+  querySelector(selector) {
+    if (selector === "ha-card") return this._card;
+    if (selector === "[data-close-scrim]") return this._scrim;
+    return null;
+  }
+  querySelectorAll(selector) {
+    if (selector === "[data-close]") return this._closeButtons || [];
     return this._buttons || [];
   }
 }
@@ -54,6 +75,7 @@ globalThis.HTMLElement = class {
   }
 };
 globalThis.customElements = {
+  get: () => CardClass,
   define: (_name, cls) => {
     CardClass = cls;
   },
@@ -344,3 +366,45 @@ console.log("test_card.mjs: tutti i casi OK");
 }
 
 console.log("test_card.mjs: stati senza duplicazione OK");
+
+// Modale prossime raccolte: chiusa di default, aperta da pressione lunga.
+{
+  const tra6 = new Date(oggi);
+  tra6.setDate(tra6.getDate() + 6);
+  const { card, html } = makeCard({
+    ...base,
+    "sensor.prossima_raccolta_rifiuti": ent(
+      "sensor.prossima_raccolta_rifiuti",
+      iso(domani),
+      {
+        rifiuti: ["umido", "carta"],
+        comune: "Mozzecane",
+        zona: "Zona A",
+        calendario_fino_a: iso(tra6),
+        prossime_raccolte: [
+          { data: iso(domani), rifiuti: ["umido", "carta"] },
+          { data: iso(tra6), rifiuti: ["secco", "umido"] },
+        ],
+      }
+    ),
+    "sensor.bidone_raccolta": ent("sensor.bidone_raccolta", "da_confermare", {
+      data_raccolta: iso(domani),
+      rifiuti: ["umido", "carta"],
+      rifiuti_fuori: ["umido", "carta"],
+      comune: "Mozzecane",
+      zona: "Zona A",
+    }),
+  });
+  assert.doesNotMatch(html, /Prossime raccolte/);
+  card._openModal();
+  assert.match(card.shadowRoot.innerHTML, /Prossime raccolte/);
+  assert.match(card.shadowRoot.innerHTML, /Mozzecane · Zona A/);
+  assert.match(card.shadowRoot.innerHTML, /Stasera · raccolta/);
+  assert.match(card.shadowRoot.innerHTML, /Da confermare fuori/);
+  assert.match(card.shadowRoot.innerHTML, /Programmata/);
+  assert.match(card.shadowRoot.innerHTML, /Calendario disponibile fino al/);
+  card._closeModal();
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /role="dialog"/);
+}
+
+console.log("test_card.mjs: modale prossime raccolte OK");
