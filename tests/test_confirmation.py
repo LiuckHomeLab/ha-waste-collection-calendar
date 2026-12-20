@@ -302,3 +302,56 @@ def test_split_out_and_return_types():
     assert [(d["tipo"], d["rifiuti"]) for d in due] == [
         ("rientro", ["umido"])
     ]
+
+
+def test_notification_action_is_date_specific():
+    from confirmation import (
+        apply_in_on_date,
+        apply_out_on_date,
+        notification_action,
+        notification_tag,
+        parse_notification_action,
+    )
+
+    action = notification_action("entry1", dt.date(2026, 12, 21), "fuori")
+    assert parse_notification_action(action) == (
+        "entry1",
+        "fuori",
+        dt.date(2026, 12, 21),
+    )
+    assert parse_notification_action("ALTRO|entry1|fuori|2026-12-21") is None
+    assert notification_tag("entry1", dt.date(2026, 12, 21), "fuori") == (
+        "serit_rifiuti_entry1_fuori_2026-12-21"
+    )
+
+    # Pulsante della raccolta di domani: conferma solo quella data.
+    records, date = apply_out_on_date(
+        {}, COLLECTIONS, dt.date(2026, 12, 21), dt.date(2026, 12, 20), NOW
+    )
+    assert date == dt.date(2026, 12, 21)
+    assert records["2026-12-21"]["stato"] == "fuori"
+
+    # Notifica vecchia: non conferma la raccolta successiva.
+    records, date = apply_out_on_date(
+        {}, COLLECTIONS, dt.date(2026, 12, 21), dt.date(2026, 12, 23), NOW
+    )
+    assert date is None and records == {}
+
+    # Rientro datato entro la grazia; oltre grazia non agisce.
+    records, date = apply_in_on_date(
+        {"2026-12-21": {"stato": "fuori"}},
+        COLLECTIONS,
+        dt.date(2026, 12, 21),
+        dt.date(2026, 12, 22),
+        NOW,
+    )
+    assert date == dt.date(2026, 12, 21)
+    assert records["2026-12-21"]["stato"] == "rientrato"
+    records, date = apply_in_on_date(
+        {"2026-12-21": {"stato": "fuori"}},
+        COLLECTIONS,
+        dt.date(2026, 12, 21),
+        dt.date(2026, 12, 24),
+        NOW,
+    )
+    assert date is None

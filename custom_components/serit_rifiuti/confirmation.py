@@ -36,6 +36,8 @@ AZIONE_PORTA_FUORI = "porta_fuori"
 AZIONE_RIPORTA_DENTRO = "riporta_dentro"
 AZIONE_NESSUNA = "nessuna"
 
+NOTIFICATION_ACTION_PREFIX = "SERIT_RIFIUTI_BIN"
+
 DEFAULT_RESET_DAYS = 2
 HISTORY_DAYS = 30
 
@@ -56,6 +58,31 @@ _WEEKDAYS_IT = (
 
 Records = dict[str, dict[str, Any]]
 Collections = Mapping[datetime.date, list[str]]
+
+
+def notification_tag(entry_id: str, date: datetime.date, direction: str) -> str:
+    """Tag Companion stabile: stessa notifica su tutti i telefoni."""
+    return f"serit_rifiuti_{entry_id}_{direction}_{date.isoformat()}"
+
+
+def notification_action(entry_id: str, date: datetime.date, direction: str) -> str:
+    """Azione Companion con entry, direzione e data raccolta."""
+    return f"{NOTIFICATION_ACTION_PREFIX}|{entry_id}|{direction}|{date.isoformat()}"
+
+
+def parse_notification_action(value: Any) -> tuple[str, str, datetime.date] | None:
+    """Decodifica un'azione notifica; None se non è nostra/valida."""
+    parts = str(value or "").split("|")
+    if len(parts) != 4 or parts[0] != NOTIFICATION_ACTION_PREFIX:
+        return None
+    entry_id, direction, raw_date = parts[1], parts[2], parts[3]
+    if not entry_id or direction not in ("fuori", "rientro"):
+        return None
+    try:
+        date = datetime.date.fromisoformat(raw_date)
+    except ValueError:
+        return None
+    return entry_id, direction, date
 
 
 def normalize_bin_types(
@@ -298,6 +325,63 @@ def apply_in(
     record["stato"] = STATUS_RIENTRATO
     record["rientrato_il"] = now_iso
     return new, target
+
+
+def apply_out_on_date(
+    records: Records,
+    collections: Collections,
+    date: datetime.date,
+    today: datetime.date,
+    now_iso: str,
+    bin_types: Any = None,
+    out_types: Any = None,
+    return_types: Any = None,
+) -> tuple[Records, datetime.date | None]:
+    """Segna fuori solo la raccolta indicata dall'azione notifica.
+
+    Una notifica vecchia non deve confermare la raccolta successiva:
+    accetta oggi/domani, tipi configurati e stato non già rientrato.
+    """
+    out_list, _return_list = _resolve_types(bin_types, out_types, return_types)
+    if date not in (today, today + datetime.timedelta(days=1)):
+        return records, None
+    if not _has_bin(collections, date, out_list):
+        return records, None
+    if status_of(records, date) == STATUS_RIENTRATO:
+        return records, None
+    new = copy.deepcopy(records)
+    record = new.setdefault(date.isoformat(), {})
+    record["stato"] = STATUS_FUORI
+    record.setdefault("fuori_il", now_iso)
+    record.pop("rientrato_il", None)
+    record.pop("promemoria_rientro_inviato_il", None)
+    return new, date
+
+
+def apply_in_on_date(
+    records: Records,
+    collections: Collections,
+    date: datetime.date,
+    today: datetime.date,
+    now_iso: str,
+    reset_days: int = DEFAULT_RESET_DAYS,
+    bin_types: Any = None,
+    out_types: Any = None,
+    return_types: Any = None,
+) -> tuple[Records, datetime.date | None]:
+    """Segna rientrato solo la raccolta indicata dall'azione notifica."""
+    _out_list, return_list = _resolve_types(bin_types, out_types, return_types)
+    if date > today or date < today - datetime.timedelta(days=reset_days):
+        return records, None
+    if not _has_bin(collections, date, return_list):
+        return records, None
+    if status_of(records, date) == STATUS_RIENTRATO:
+        return records, date
+    new = copy.deepcopy(records)
+    record = new.setdefault(date.isoformat(), {})
+    record["stato"] = STATUS_RIENTRATO
+    record["rientrato_il"] = now_iso
+    return new, date
 
 
 def apply_cancel(

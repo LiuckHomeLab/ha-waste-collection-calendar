@@ -8,7 +8,7 @@ import os
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import (
     async_track_time_change,
@@ -47,7 +47,12 @@ from .const import (
 )
 from .coordinator import SeritRifiutiCoordinator
 from .events import effective_option, parse_notify_time
-from .notification import async_send_bin_reminder, async_send_notification
+from .confirmation import notification_tag, parse_notification_action
+from .notification import (
+    async_clear_notification,
+    async_send_bin_reminder,
+    async_send_notification,
+)
 from .services import async_register_services
 from .views import async_register_views
 
@@ -61,7 +66,7 @@ PLATFORMS = [
 ]
 
 CARD_URL = "/serit_rifiuti/serit-rifiuti-card.js"
-CARD_VERSION = "1.5.5"
+CARD_VERSION = "1.5.6"
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -187,6 +192,41 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             DEFAULT_BIN_RETURN_REMINDER_TIME,
         ),
         DEFAULT_BIN_RETURN_REMINDER_TIME,
+    )
+
+    # Pulsante nelle notifiche Companion e cancellazione con tag:
+    # destinatari serali + promemoria, così la conferma da un telefono
+    # rimuove la stessa notifica anche dagli altri.
+    notify_targets = _entry_option(entry, CONF_NOTIFY_TARGETS, []) or []
+    notification_targets = list(dict.fromkeys([*notify_targets, *bin_targets]))
+
+    async def _async_clear_bin_notification(
+        direction: str, date: datetime.date
+    ) -> None:
+        await async_clear_notification(
+            hass,
+            notification_targets,
+            notification_tag(entry.entry_id, date, direction),
+        )
+
+    coordinator.notification_clear_callback = _async_clear_bin_notification
+
+    @callback
+    def _notification_action(event: Event) -> None:
+        parsed = parse_notification_action(event.data.get("action"))
+        if parsed is None:
+            return
+        action_entry_id, direction, date = parsed
+        if action_entry_id != entry.entry_id:
+            return
+        hass.async_create_task(
+            coordinator.async_bin_action_on_date(direction, date)
+        )
+
+    entry.async_on_unload(
+        hass.bus.async_listen(
+            "mobile_app_notification_action", _notification_action
+        )
     )
 
     async def _async_bin_check(_now: datetime.datetime | None = None) -> None:

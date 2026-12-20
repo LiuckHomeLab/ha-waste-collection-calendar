@@ -94,6 +94,10 @@ riselezionare calendario e zona) puoi attivare la notifica serale:
 
 Il messaggio è del tipo *"Stasera porta fuori: 🗑️ Secco 🍌 Umido"*.
 Con il pulsante `button.rifiuti_invia_notifica` puoi provarla subito.
+Se la raccolta richiede conferma fuori e non è già confermata, sui
+telefoni con app Home Assistant la notifica porta il pulsante
+**Segna fuori**: toccandolo si conferma quella raccolta e la stessa
+notifica viene cancellata anche dagli altri telefoni destinatari.
 
 ### Conferma bidone fuori / rientrato
 
@@ -127,7 +131,9 @@ salvate le nuove opzioni.
   se il bidone da rientrare non risulta rientrato entro l'orario scelto (proposto 19:00,
   ripetuto una volta al giorno finché resta fuori). Disattivati e
   **senza destinatari di default**: vanno attivati e i destinatari
-  `notify.*` scelti esplicitamente.
+  `notify.*` scelti esplicitamente. Anche questi promemoria portano
+  il pulsante di conferma (**Segna fuori** / **Segna rientrato**) e
+  riusano il tag della notifica serale, sostituendola.
 - In plancia la conferma è integrata nella card Waste Collection Calendar inclusa
   (chip di stato e pulsanti *Segna fuori* / *Segna rientrato* /
   *Annulla*); i tre pulsanti restano comunque utilizzabili in una card

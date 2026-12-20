@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -19,7 +20,9 @@ from .confirmation import (
     Records,
     apply_cancel,
     apply_in,
+    apply_in_on_date,
     apply_out,
+    apply_out_on_date,
     expire_records,
     mark_reminder_sent,
     normalize_bin_types,
@@ -90,6 +93,11 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             hass, STORAGE_VERSION, f"{DOMAIN}.bidone.{store_key}"
         )
         self.bin_records: Records = {}
+        # Impostato da __init__: cancella le notifiche Companion con
+        # tag dopo una conferma, da qualunque superficie arrivi.
+        self.notification_clear_callback: (
+            Callable[[str, datetime.date], Awaitable[None]] | None
+        ) = None
 
     @property
     def device_name(self) -> str:
@@ -353,7 +361,41 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.bin_records = records
             await self._async_save_bin_records()
             self.async_update_listeners()
+            if action in ("fuori", "rientrato") and self.notification_clear_callback:
+                direction = "fuori" if action == "fuori" else "rientro"
+                await self.notification_clear_callback(direction, date)
         return date
+
+    async def async_bin_action_on_date(
+        self, direction: str, date: datetime.date
+    ) -> datetime.date | None:
+        """Conferma da pulsante notifica: solo la raccolta indicata."""
+        today = dt_util.now().date()
+        collections = self._bin_collections()
+        now_iso = dt_util.now().isoformat(timespec="seconds")
+        if direction == "fuori":
+            records, confirmed = apply_out_on_date(
+                self.bin_records, collections, date, today, now_iso,
+                out_types=self.bin_out_types,
+                return_types=self.bin_return_types,
+            )
+        elif direction == "rientro":
+            records, confirmed = apply_in_on_date(
+                self.bin_records, collections, date, today, now_iso,
+                self.bin_reset_days,
+                out_types=self.bin_out_types,
+                return_types=self.bin_return_types,
+            )
+        else:
+            return None
+        if confirmed is None:
+            return None
+        self.bin_records = records
+        await self._async_save_bin_records()
+        self.async_update_listeners()
+        if self.notification_clear_callback:
+            await self.notification_clear_callback(direction, confirmed)
+        return confirmed
 
     async def async_expire_bin_records(self) -> bool:
         """Reset automatico a raccolta conclusa; True se cambiato."""
