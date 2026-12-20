@@ -1,7 +1,8 @@
 // Waste Collection Calendar Card — card Lovelace inclusa nell'integrazione Waste Collection Calendar.
 // Mostra cosa portare fuori stasera per la raccolta di domani e, se il
 // sensore bidone è presente, lo stato di conferma fuori/rientrato con i
-// pulsanti per segnarlo (render approvato il 19/12/2026).
+// pulsanti per segnarlo (render approvato il 19/12/2026; chip senza
+// duplicazione dei tipi, render approvato il 20/12/2026).
 //
 // Configurazione:
 //   type: custom:serit-rifiuti-card
@@ -263,21 +264,23 @@ class SeritRifiutiCard extends HTMLElement {
       const tipiFuori = attrs.rifiuti_fuori || attrs.rifiuti_bidone || tipi;
       const tipiRientro = attrs.rifiuti_rientro || [];
       const azione = attrs.azione_richiesta || "";
-      const elencoFuori = tipiFuori.length ? ` ${elencoTipi(tipiFuori)}` : "";
-      const elencoRientro = tipiRientro.length
-        ? ` ${elencoTipi(tipiRientro)}`
-        : "";
+      // I tipi compaiono una sola volta, nella riga principale: la chip
+      // dice solo lo stato e nomina dei tipi soltanto quando sono un
+      // sottoinsieme da distinguere (es. rientra solo l'umido).
+      const sottoinsieme = (parte) =>
+        parte.length > 0 &&
+        parte.length < tipi.length &&
+        parte.every((t) => tipi.includes(t));
       if (statoBidone === "da_confermare") {
-        chip = `<span class="chip warn">Da portare fuori:${escapeHtml(
-          elencoFuori
-        )}</span>`;
+        const testo = sottoinsieme(tipiFuori)
+          ? `Da confermare fuori: ${elencoTipi(tipiFuori)}`
+          : "Da confermare fuori";
+        chip = `<span class="chip warn">${escapeHtml(testo)}</span>`;
         azioni = ["fuori"];
       } else {
         // Solo-fuori (sacchetto/fascio): nessun rientro da chiedere.
         const daRientrare = azione === "riporta_dentro" && tipiRientro.length;
-        let testo = daRientrare
-          ? `Bidone${elencoRientro} fuori · da rientrare`
-          : `Fuori confermato:${elencoFuori}`;
+        let suffissoOra = "";
         const fuoriIl = attrs.fuori_il ? new Date(attrs.fuori_il) : null;
         if (fuoriIl && !Number.isNaN(fuoriIl.getTime())) {
           const ora = fuoriIl.toLocaleTimeString("it-IT", {
@@ -286,10 +289,20 @@ class SeritRifiutiCard extends HTMLElement {
           });
           const ieri = new Date(oggi);
           ieri.setDate(ieri.getDate() - 1);
-          testo =
+          suffissoOra =
             isoLocale(fuoriIl) === oggiIso || isoLocale(fuoriIl) === isoLocale(ieri)
-              ? `${testo} dalle ${ora}`
-              : `${testo} da ${dataBreve(isoLocale(fuoriIl))} ${ora}`;
+              ? ` dalle ${ora}`
+              : ` da ${dataBreve(isoLocale(fuoriIl))} ${ora}`;
+        }
+        let testo;
+        if (daRientrare) {
+          testo = sottoinsieme(tipiRientro)
+            ? `✓ Fuori${suffissoOra} · da rientrare solo ${elencoTipi(tipiRientro)}`
+            : `✓ Fuori${suffissoOra} · da rientrare`;
+        } else {
+          testo = sottoinsieme(tipiFuori)
+            ? `✓ Fuori confermato: ${elencoTipi(tipiFuori)}${suffissoOra}`
+            : `✓ Fuori confermato${suffissoOra}`;
         }
         chip = `<span class="chip ok">${escapeHtml(testo)}</span>`;
         azioni = daRientrare ? ["rientrato", "annulla"] : ["annulla"];

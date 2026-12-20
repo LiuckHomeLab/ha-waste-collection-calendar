@@ -134,7 +134,8 @@ base["button.bidone_segna_fuori"].state = "2026-12-19T20:00:00+01:00";
     }),
   });
   assert.match(html, /Stasera porta fuori: 🧴 Plastica {2}📄 Carta {2}🍌 Umido/);
-  assert.match(html, /chip warn">Da portare fuori: 🧴 Plastica {2}📄 Carta {2}🍌 Umido</);
+  assert.match(html, /chip warn">Da confermare fuori</);
+  assert.equal(html.match(/Plastica/g).length, 1, "tipi una sola volta");
   assert.match(html, /border-radius: 24px/);
   assert.deepEqual(buttons.map((b) => b.label), ["Segna fuori"]);
   await buttons[0].click();
@@ -165,7 +166,8 @@ base["button.bidone_segna_fuori"].state = "2026-12-19T20:00:00+01:00";
     }),
   });
   assert.match(html, /Oggi raccolta: 🧴 Plastica {2}📄 Carta {2}🍌 Umido/);
-  assert.match(html, /chip ok">Bidone 🍌 Umido fuori · da rientrare dalle 20:14</);
+  assert.match(html, /chip ok">✓ Fuori dalle 20:14 · da rientrare solo 🍌 Umido</);
+  assert.equal(html.match(/Plastica/g).length, 1, "tipi una sola volta");
   assert.match(html, /Prossima raccolta:/);
   assert.deepEqual(buttons.map((b) => b.label), ["Segna rientrato", "Annulla"]);
   await buttons[1].click();
@@ -284,6 +286,61 @@ console.log("test_card.mjs: tutti i casi OK");
       fuori_il: fuoriIeriSera.toISOString(),
     }),
   });
-  assert.match(html, /chip ok">Fuori confermato: 🧴 Plastica dalle 20:14</);
+  assert.match(html, /chip ok">✓ Fuori confermato dalle 20:14</);
+  assert.equal(html.match(/Plastica/g).length, 1, "tipi una sola volta");
   assert.deepEqual(buttons.map((b) => b.label), ["Annulla"]);
 }
+
+// Fuori confermato sera prima (render 20/12): chip solo stato con ora.
+{
+  const { html, buttons } = makeCard({
+    ...base,
+    "sensor.bidone_raccolta": ent("sensor.bidone_raccolta", "fuori", {
+      data_raccolta: iso(domani),
+      rifiuti: ["umido", "carta"],
+      rifiuti_fuori: ["umido", "carta"],
+      rifiuti_rientro: ["umido"],
+      azione_richiesta: "nessuna",
+      fuori_il: fuoriIeriSera.toISOString(),
+    }),
+  });
+  assert.match(html, /Domani raccolta: 🍌 Umido {2}📄 Carta/);
+  assert.match(html, /chip ok">✓ Fuori confermato dalle 20:14</);
+  assert.equal(html.match(/Umido/g).length, 1, "tipi una sola volta");
+  assert.deepEqual(buttons.map((b) => b.label), ["Annulla"]);
+}
+
+// Rientro di tutti i tipi: nessun sottoinsieme, chip senza tipi.
+{
+  const { html, buttons } = makeCard({
+    ...base,
+    "sensor.bidone_raccolta": ent("sensor.bidone_raccolta", "fuori", {
+      data_raccolta: iso(oggi),
+      rifiuti: ["umido", "vetro"],
+      rifiuti_fuori: ["umido", "vetro"],
+      rifiuti_rientro: ["umido", "vetro"],
+      azione_richiesta: "riporta_dentro",
+      fuori_il: fuoriIeriSera.toISOString(),
+    }),
+  });
+  assert.match(html, /chip ok">✓ Fuori dalle 20:14 · da rientrare</);
+  assert.equal(html.match(/Umido/g).length, 1, "tipi una sola volta");
+  assert.deepEqual(buttons.map((b) => b.label), ["Segna rientrato", "Annulla"]);
+}
+
+// Da confermare solo un sottoinsieme: la chip lo nomina.
+{
+  const { html } = makeCard({
+    ...base,
+    "sensor.bidone_raccolta": ent("sensor.bidone_raccolta", "da_confermare", {
+      data_raccolta: iso(domani),
+      rifiuti: ["umido", "carta"],
+      rifiuti_fuori: ["umido"],
+      rifiuti_rientro: ["umido"],
+      azione_richiesta: "porta_fuori",
+    }),
+  });
+  assert.match(html, /chip warn">Da confermare fuori: 🍌 Umido</);
+}
+
+console.log("test_card.mjs: stati senza duplicazione OK");
