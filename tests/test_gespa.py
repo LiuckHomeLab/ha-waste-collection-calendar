@@ -26,7 +26,13 @@ from catalog import (  # noqa: E402
     normalize_label,
     parse_catalog,
 )
-from parser import parse_pdf, validate_parsed, year_from_url  # noqa: E402
+from parser import (  # noqa: E402
+    GIORNI,
+    _parse_next_january_preview,
+    parse_pdf,
+    validate_parsed,
+    year_from_url,
+)
 
 GESPA_HTML = """
 <details name="calendari-rifiuti">
@@ -107,6 +113,56 @@ def test_validate_parsed_rejects_wrong_zone_and_empty():
         validate_parsed(days, 2027, "A")
 
 
+def _word(text, x0, top):
+    return {"text": text, "x0": x0, "x1": x0 + max(5, len(text) * 4), "top": top}
+
+
+def test_next_january_preview_standard_layout():
+    import datetime
+
+    words = [
+        _word("ZONA", 410, 57),
+        _word("A", 428, 57),
+        _word("ZONA", 460, 57),
+        _word("B", 478, 57),
+    ]
+    for day in range(1, 32):
+        date = datetime.date(2027, 1, day)
+        top = 59 + day * 14
+        words.append(_word(GIORNI[date.weekday()], 350, top))
+    # Raccolte Zona A a sinistra del confine, Zona B a destra; la
+    # parola "carta" nelle note sotto il 31 non deve entrare.
+    words += [
+        _word("UMIDO", 408, 117),
+        _word("CARTA", 428, 117),
+        _word("SECCO", 447, 131),
+        _word("UMIDO", 467, 131),
+        _word("UMIDO", 408, 145),
+        _word("UMIDO", 447, 159),
+        _word("carta.", 494, 530),
+    ]
+    days = _parse_next_january_preview(
+        [words], 2026, [("A", 220), ("B", 309)]
+    )
+    assert len(days) == 31
+    assert days["2027-01-04"] == {"A": ["UMIDO", "CARTA"], "B": []}
+    assert days["2027-01-05"] == {"A": [], "B": ["SECCO", "UMIDO"]}
+    assert days["2027-01-31"] == {"A": [], "B": []}
+
+
+def test_next_january_preview_rejects_wrong_zones():
+    import datetime
+
+    words = [_word("ZONA", 410, 57), _word("C", 428, 57)]
+    for day in range(1, 32):
+        date = datetime.date(2027, 1, day)
+        words.append(_word(GIORNI[date.weekday()], 350, 59 + day * 14))
+    with pytest.raises(ValueError):
+        _parse_next_january_preview(
+            [words], 2026, [("A", 220), ("B", 309)]
+        )
+
+
 @pytest.mark.skipif(
     not os.path.exists("/tmp/dolce2027.pdf"),
     reason="PDF reale Gespa 2027 non presente in /tmp",
@@ -129,4 +185,9 @@ def test_parse_real_serit_2026_regression():
     data = pathlib.Path("/tmp/Mozzecane-Zona-A-e-B-2026.pdf").read_bytes()
     days = parse_pdf(data, 2026)
     validate_parsed(days, 2026, "A")
-    assert len(days) == 365
+    # 2026 completo + gennaio 2027 dall'ultima pagina del PDF.
+    assert len(days) == 396
+    assert max(days) == "2027-01-31"
+    assert days["2027-01-04"] == {"A": ["UMIDO", "CARTA"], "B": []}
+    assert days["2027-01-05"] == {"A": [], "B": ["UMIDO", "CARTA"]}
+    assert days["2027-01-31"] == {"A": [], "B": []}

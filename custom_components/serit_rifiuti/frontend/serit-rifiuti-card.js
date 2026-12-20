@@ -27,7 +27,7 @@
 // serit_rifiuti.segna_bidone_fuori / segna_bidone_rientrato /
 // annulla_conferma_bidone.
 
-const CARD_VERSION = "1.5.4";
+const CARD_VERSION = "1.5.5";
 
 const ICONE = {
   plastica: "🧴",

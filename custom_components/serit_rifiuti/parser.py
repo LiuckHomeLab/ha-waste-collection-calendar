@@ -2,6 +2,9 @@
 
 Struttura del PDF (verificata sui calendari Serit 2026, ~45 comuni):
 - 28 pagine quadrate; le pagine 3-26 sono i 12 mesi, 2 pagine per mese.
+  L'ultima pagina contiene anche gennaio dell'anno successivo in una
+  colonna compatta a destra: viene importato, cosi' a cavallo d'anno
+  le raccolte di gennaio sono note anche prima che esca il nuovo PDF.
 - Ogni riga-giorno ha il nome del giorno a sinistra (x ~ 55) e la
   raccolta in una o due colonne-zona. Le intestazioni di colonna
   ("ZONA A", "ZONA BLU", ...) sono stampate in testa alla pagina del
@@ -69,24 +72,28 @@ def year_from_url(url: str) -> int | None:
     return max(int(y) for y in years) if years else None
 
 
-def _detect_zones(words: list[dict]) -> list[tuple[str, float]]:
+def _detect_zones(
+    words: list[dict], max_x: float = MAX_X
+) -> list[tuple[str, float]]:
     """Rileva le colonne-zona dalle intestazioni "ZONA X" della pagina.
 
     Restituisce [(etichetta, centro_x), ...] ordinate da sinistra a
     destra, oppure [(ZONA_UNICA, 0)] se non c'e' intestazione.
+    ``max_x`` si allarga per l'anteprima di gennaio dell'anno
+    successivo, stampata a destra delle note informative.
     """
     zones: list[tuple[str, float]] = []
     for word in words:
         if word["text"].upper() != "ZONA":
             continue
-        if word["top"] > 90 or not 100 < word["x0"] < MAX_X:
+        if word["top"] > 90 or not 100 < word["x0"] < max_x:
             continue
         label = None
         for other in words:
             if (
                 other["x0"] > word["x1"]
                 and abs(other["top"] - word["top"]) < 6
-                and other["x0"] < MAX_X
+                and other["x0"] < max_x
             ):
                 if label is None or other["x0"] < label["x0"]:
                     label = other
@@ -115,6 +122,117 @@ def parse_pdf(data: bytes, year: int) -> dict[str, dict[str, list[str]]]:
         if len(pdf.pages) == 13:
             return _parse_valeggio(pdf, year)
         return _parse_standard(pdf, year)
+
+
+def _parse_next_january_preview(
+    pages_words: list[list[dict]],
+    year: int,
+    zones: list[tuple[str, float]],
+) -> dict[str, dict[str, list[str]]]:
+    """Gennaio dell'anno successivo dall'ultima pagina del PDF standard.
+
+    Nel calendario Mozzecane 2026 e' una colonna compatta a destra
+    della pagina informativa finale: 31 righe-giorno allineate,
+    intestazioni "ZONA A/B" sopra le raccolte e titolo ruotato
+    "GENNAIO 2027". Il titolo ruotato si estrae a frammenti, quindi
+    l'identificazione si basa sulla struttura e sulla sequenza reale
+    dei giorni della settimana di gennaio ``year + 1``: se non
+    corrisponde, la pagina non viene interpretata come anteprima.
+    Se invece le righe corrispondono ma le zone stampate non sono
+    quelle del resto del calendario, solleva ValueError invece di
+    assegnare le raccolte alla zona sbagliata.
+    """
+    expected_labels = [label for label, _ in zones]
+    for words in pages_words:
+        weekday_words = [
+            word
+            for word in words
+            if word["text"].lower() in GIORNI
+        ]
+        # Raggruppa per colonna: le righe di gennaio hanno lo stesso
+        # x0; gli orari di apertura a sinistra hanno pochi giorni e
+        # non formano mai un gruppo da 31.
+        columns: dict[int, list[dict]] = {}
+        for word in weekday_words:
+            columns.setdefault(round(word["x0"]), []).append(word)
+        for column_x, rows in columns.items():
+            if len(rows) != 31:
+                continue
+            rows.sort(key=lambda word: word["top"])
+            dates = [
+                datetime.date(year + 1, 1, day) for day in range(1, 32)
+            ]
+            if any(
+                row["text"].lower() != GIORNI[date.weekday()]
+                for row, date in zip(rows, dates)
+            ):
+                continue
+
+            headings = [
+                zone
+                for zone in _detect_zones(words, max_x=float("inf"))
+                if zone[1] > column_x + 30
+            ]
+            if expected_labels == [ZONA_UNICA]:
+                if headings not in ([], [(ZONA_UNICA, 0.0)]):
+                    raise ValueError(
+                        f"Gennaio {year + 1}: intestazioni zona "
+                        f"{headings} in un calendario a zona unica. "
+                        "Layout del PDF cambiato?"
+                    )
+                boundary = None
+            else:
+                if [label for label, _ in headings] != expected_labels:
+                    raise ValueError(
+                        f"Gennaio {year + 1}: zone trovate "
+                        f"{[label for label, _ in headings]}, attese "
+                        f"{expected_labels}. Layout del PDF cambiato?"
+                    )
+                boundary = (
+                    (headings[0][1] + headings[1][1]) / 2
+                    if len(headings) == 2
+                    else None
+                )
+
+            result: dict[str, dict[str, list[str]]] = {}
+            for idx, (row, date) in enumerate(zip(rows, dates)):
+                y_top = row["top"] - 2
+                if idx + 1 < len(rows):
+                    y_bottom = rows[idx + 1]["top"] - 2
+                else:
+                    # Sotto l'ultima riga ci sono le note: chiudi la
+                    # fascia con lo stesso passo delle righe, altrimenti
+                    # una parola come "carta" nelle note diventa una
+                    # raccolta inventata il 31 gennaio.
+                    y_bottom = row["top"] + (row["top"] - rows[idx - 1]["top"]) - 2
+                entry: dict[str, list[str]] = {
+                    label: [] for label in expected_labels
+                }
+                for word in words:
+                    text = word["text"].upper().strip(".,")
+                    if (
+                        text in KEYWORDS
+                        and y_top <= word["top"] < y_bottom
+                        and word["x0"] > column_x + 20
+                    ):
+                        if boundary is None:
+                            zona = expected_labels[0]
+                        else:
+                            zona = (
+                                expected_labels[0]
+                                if word["x0"] < boundary
+                                else expected_labels[1]
+                            )
+                        if text not in entry[zona]:
+                            entry[zona].append(text)
+                result[date.isoformat()] = entry
+            if sum(1 for entry in result.values() if any(entry.values())) < 4:
+                raise ValueError(
+                    f"Gennaio {year + 1}: anteprima senza raccolte "
+                    "plausibili. Layout del PDF cambiato?"
+                )
+            return result
+    return {}
 
 
 def _parse_standard(pdf, year: int) -> dict[str, dict[str, list[str]]]:
@@ -196,6 +314,17 @@ def _parse_standard(pdf, year: int) -> dict[str, dict[str, list[str]]]:
                         if text not in entry[zona]:
                             entry[zona].append(text)
                 result[date.isoformat()] = entry
+        # Ultima pagina: gennaio dell'anno successivo, se stampato.
+        result.update(
+            _parse_next_january_preview(
+                [
+                    page.extract_words()
+                    for page in pdf.pages[FIRST_MONTH_PAGE + 24:]
+                ],
+                year,
+                zones,
+            )
+        )
     return result
 
 
