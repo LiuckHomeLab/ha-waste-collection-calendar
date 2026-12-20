@@ -20,3 +20,10 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
+
+  card-versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versioni card/pannello allineate
+        run: python3 scripts/check_card_versions.py
