@@ -42,9 +42,20 @@ segna_bidone_fuori:
       selector:
         text:
 
+segna_bidone_ritirato:
+  name: Segna bidone ritirato
+  description: Conferma che il bidone è stato ritirato dopo la raccolta.
+  fields:
+    entry_id:
+      name: ID configurazione
+      description: Solo con più configurazioni Waste Collection Calendar.
+      required: false
+      selector:
+        text:
+
 segna_bidone_rientrato:
-  name: Segna bidone rientrato
-  description: Conferma che il bidone è stato riportato dentro dopo il ritiro.
+  name: Segna bidone ritirato (legacy)
+  description: Alias legacy di segna_bidone_ritirato, mantenuto per le automazioni esistenti.
   fields:
     entry_id:
       name: ID configurazione
@@ -55,7 +66,7 @@ segna_bidone_rientrato:
 
 annulla_conferma_bidone:
   name: Annulla conferma bidone
-  description: Annulla la conferma fuori/rientrato della raccolta corrente.
+  description: Annulla la conferma fuori/ritirato della raccolta corrente.
   fields:
     entry_id:
       name: ID configurazione

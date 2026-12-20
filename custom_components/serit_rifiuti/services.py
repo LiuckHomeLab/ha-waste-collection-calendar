@@ -1,7 +1,8 @@
 """Servizi Waste Collection Calendar: export ICS e conferma bidone.
 
 - serit_rifiuti.esporta_calendario_ics (risposta con il testo ICS)
-- serit_rifiuti.segna_bidone_fuori / segna_bidone_rientrato /
+- serit_rifiuti.segna_bidone_fuori / segna_bidone_ritirato
+  (alias legacy segna_bidone_rientrato) /
   annulla_conferma_bidone
 
 Con una sola configurazione entry_id si puo' omettere; con piu'
@@ -111,16 +112,19 @@ def async_register_services(hass: HomeAssistant) -> None:
         schema=_BIN_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
-    hass.services.async_register(
-        DOMAIN,
-        "segna_bidone_rientrato",
-        _bin_service(
-            "rientrato",
-            "Nessun bidone fuori da segnare come rientrato",
-        ),
-        schema=_BIN_SCHEMA,
-        supports_response=SupportsResponse.OPTIONAL,
-    )
+    # Nome corrente + alias legacy: le automazioni esistenti che
+    # chiamano segna_bidone_rientrato continuano a funzionare.
+    for service_name in ("segna_bidone_ritirato", "segna_bidone_rientrato"):
+        hass.services.async_register(
+            DOMAIN,
+            service_name,
+            _bin_service(
+                "rientrato",
+                "Nessun bidone fuori da segnare come ritirato",
+            ),
+            schema=_BIN_SCHEMA,
+            supports_response=SupportsResponse.OPTIONAL,
+        )
     hass.services.async_register(
         DOMAIN,
         "annulla_conferma_bidone",

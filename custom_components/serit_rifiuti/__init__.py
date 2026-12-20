@@ -24,6 +24,7 @@ from .const import (
     CONF_BIN_OUT_TYPES,
     CONF_BIN_RETURN_TYPES,
     CONF_BIN_TYPES,
+    CONF_CALENDAR_CHANGE_NOTIFY_ENABLED,
     CONF_BIN_RETURN_REMINDER_ENABLED,
     CONF_BIN_RETURN_REMINDER_TIME,
     CONF_CALENDARIO,
@@ -51,6 +52,7 @@ from .confirmation import notification_tag, parse_notification_action
 from .notification import (
     async_clear_notification,
     async_send_bin_reminder,
+    async_send_calendar_change,
     async_send_notification,
 )
 from .services import async_register_services
@@ -66,7 +68,7 @@ PLATFORMS = [
 ]
 
 CARD_URL = "/serit_rifiuti/serit-rifiuti-card.js"
-CARD_VERSION = "1.5.6"
+CARD_VERSION = "1.5.7"
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -111,6 +113,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
     except (TypeError, ValueError):
         bin_reset_days = DEFAULT_BIN_RESET_DAYS
+    # Destinatari già configurati (serale + promemoria bidone): sono
+    # anche quelli dell'avviso cambiamenti PDF, nessun default nuovo.
+    notify_targets = _entry_option(entry, CONF_NOTIFY_TARGETS, []) or []
+    bin_targets = _entry_option(entry, CONF_BIN_REMINDER_TARGETS, []) or []
+    notification_targets = list(
+        dict.fromkeys([*notify_targets, *bin_targets])
+    )
+    # Configurazioni esistenti senza la chiave: avviso attivo.
+    calendar_change_alerts = bool(
+        _entry_option(entry, CONF_CALENDAR_CHANGE_NOTIFY_ENABLED, True)
+    )
     coordinator = SeritRifiutiCoordinator(
         hass,
         calendario,
@@ -131,7 +144,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             CONF_BIN_RETURN_TYPES,
             _entry_option(entry, CONF_BIN_TYPES, DEFAULT_BIN_RETURN_TYPES),
         ),
+        calendar_change_alerts=calendar_change_alerts,
     )
+
+    async def _async_clear_bin_notification(
+        direction: str, date: datetime.date
+    ) -> None:
+        await async_clear_notification(
+            hass,
+            notification_targets,
+            notification_tag(entry.entry_id, date, direction),
+        )
+
+    coordinator.notification_clear_callback = _async_clear_bin_notification
+
+    async def _async_calendar_change(pending: dict) -> bool:
+        return await async_send_calendar_change(
+            hass, coordinator, notification_targets, pending
+        )
+
+    coordinator.calendar_change_callback = _async_calendar_change
     await coordinator.async_load_cache()
     await coordinator.async_config_entry_first_refresh()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
@@ -140,7 +172,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Notifica serale integrata (orario e destinatari configurabili).
     if _entry_option(entry, CONF_NOTIFY_ENABLED, False):
-        targets = _entry_option(entry, CONF_NOTIFY_TARGETS, [])
+        targets = notify_targets
         when_empty = _entry_option(entry, CONF_NOTIFY_WHEN_EMPTY, True)
         time_str = _entry_option(entry, CONF_NOTIFY_TIME, DEFAULT_NOTIFY_TIME)
         notify_time = parse_notify_time(time_str, DEFAULT_NOTIFY_TIME)
@@ -172,7 +204,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Controllo ogni 5 minuti (e subito all'avvio): copre anche il
     # riavvio di HA dopo l'orario, senza duplicati grazie ai flag
     # di invio persistiti. Destinatari vuoti di default.
-    bin_targets = _entry_option(entry, CONF_BIN_REMINDER_TARGETS, [])
     bin_out_enabled = bool(
         _entry_option(entry, CONF_BIN_REMINDER_ENABLED, False)
     )
@@ -193,23 +224,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ),
         DEFAULT_BIN_RETURN_REMINDER_TIME,
     )
-
-    # Pulsante nelle notifiche Companion e cancellazione con tag:
-    # destinatari serali + promemoria, così la conferma da un telefono
-    # rimuove la stessa notifica anche dagli altri.
-    notify_targets = _entry_option(entry, CONF_NOTIFY_TARGETS, []) or []
-    notification_targets = list(dict.fromkeys([*notify_targets, *bin_targets]))
-
-    async def _async_clear_bin_notification(
-        direction: str, date: datetime.date
-    ) -> None:
-        await async_clear_notification(
-            hass,
-            notification_targets,
-            notification_tag(entry.entry_id, date, direction),
-        )
-
-    coordinator.notification_clear_callback = _async_clear_bin_notification
 
     @callback
     def _notification_action(event: Event) -> None:

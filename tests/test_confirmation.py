@@ -1,4 +1,4 @@
-"""Test conferma bidone fuori/rientrato, fuori da HA."""
+"""Test conferma bidone fuori/ritirato, fuori da HA."""
 
 import datetime as dt
 import pathlib
@@ -56,10 +56,10 @@ def test_out_in_cycle_and_persistence_shape():
         records, COLLECTIONS, dt.date(2026, 12, 20), "2026-12-20T21:00:00+01:00"
     )
     assert records2["2026-12-21"]["fuori_il"] == NOW
-    # Giorno del ritiro: fuori, azione riporta dentro.
+    # Giorno del ritiro: fuori, azione ritira.
     state = relevant_state(records, COLLECTIONS, dt.date(2026, 12, 21))
     assert state["stato"] == "fuori" and state["azione"] == "riporta_dentro"
-    # Rientrato chiude il ciclo; resta visibile il giorno stesso.
+    # Ritirato chiude il ciclo; resta visibile il giorno stesso.
     records, date = apply_in(
         records, COLLECTIONS, dt.date(2026, 12, 21), "2026-12-21T18:00:00+01:00"
     )
@@ -73,7 +73,7 @@ def test_out_in_cycle_and_persistence_shape():
 
 
 def test_in_without_out_and_cancel():
-    # Rientro senza conferma fuori: chiude comunque il ciclo di oggi.
+    # Ritiro senza conferma fuori: chiude comunque il ciclo di oggi.
     records, date = apply_in({}, COLLECTIONS, dt.date(2026, 12, 21), NOW)
     assert date == dt.date(2026, 12, 21)
     assert records["2026-12-21"]["stato"] == "rientrato"
@@ -88,7 +88,7 @@ def test_in_without_out_and_cancel():
 
 def test_overdue_return_and_auto_reset():
     records, _ = apply_out({}, COLLECTIONS, dt.date(2026, 12, 20), NOW)
-    # Martedì (giorno dopo): ancora da rientrare, priorità sulla prossima.
+    # Martedì (giorno dopo): ancora da ritirare, priorità sulla prossima.
     state = relevant_state(records, COLLECTIONS, dt.date(2026, 12, 22))
     assert state["stato"] == "fuori" and state["data"] == dt.date(2026, 12, 21)
     # Oltre la grazia (2 giorni): reset automatico.
@@ -102,7 +102,7 @@ def test_overdue_return_and_auto_reset():
                                  dt.date(2026, 12, 20))
     expired, changed = expire_records(pending, dt.date(2026, 12, 22), 2)
     assert changed and expired == {}
-    # Storico rientrato: tenuto 30 giorni, poi pulito.
+    # Storico ritirato: tenuto 30 giorni, poi pulito.
     done = {"2026-12-21": {"stato": "rientrato"}}
     kept, _ = expire_records(done, dt.date(2027, 1, 20), 2)
     assert kept == done
@@ -148,7 +148,7 @@ def test_out_reminder_once_and_morning_catchup():
 
 def test_return_reminder_daily_until_in():
     records, _ = apply_out({}, COLLECTIONS, dt.date(2026, 12, 20), NOW)
-    # Giorno del ritiro dopo le 19: promemoria rientro.
+    # Giorno del ritiro dopo le 19: promemoria ritiro.
     due = _due(records, dt.datetime(2026, 12, 21, 19, 30))
     assert [(d["tipo"], d["data"]) for d in due] == [
         ("rientro", dt.date(2026, 12, 21))
@@ -161,7 +161,7 @@ def test_return_reminder_daily_until_in():
     assert [(d["tipo"], d["data"]) for d in due] == [
         ("rientro", dt.date(2026, 12, 21))
     ]
-    # Rientrato: niente più promemoria.
+    # Ritirato: niente più promemoria.
     records, _ = apply_in(records, COLLECTIONS, dt.date(2026, 12, 21), NOW)
     assert _due(records, dt.datetime(2026, 12, 21, 20, 0)) == []
 
@@ -178,7 +178,8 @@ def test_reminder_messages():
         "rientro", dt.date(2026, 12, 21), ["umido"],
         "Mozzecane Zona A", dt.date(2026, 12, 22),
     )
-    assert "ieri" in message and "riportalo dentro" in message
+    assert title == "⚠️ Bidone da ritirare"
+    assert "ieri" in message and "ritiralo" in message
 
 
 def test_bin_types_filtering():
@@ -208,7 +209,7 @@ def test_bin_types_filtering():
         {}, collections, dt.date(2026, 12, 20), NOW, ["umido"]
     )
     assert date == dt.date(2026, 12, 22)
-    # Promemoria fuori/rientro solo tipi con bidone.
+    # Promemoria fuori/ritiro solo tipi con bidone.
     due = reminders_due(
         {}, collections, dt.datetime(2026, 12, 20, 21, 45),
         out_enabled=True, out_time=dt.time(21, 30),
@@ -240,7 +241,7 @@ def test_bin_types_filtering():
 
 
 def test_split_out_and_return_types():
-    # Configurazione Luca: fuori tutti, rientro solo umido.
+    # Configurazione Luca: fuori tutti, ritiro solo umido.
     collections = {
         dt.date(2026, 12, 21): ["plastica"],
         dt.date(2026, 12, 22): ["umido", "plastica"],
@@ -249,7 +250,7 @@ def test_split_out_and_return_types():
         out_types=["secco", "umido", "carta", "plastica", "lattine", "vetro", "verde"],
         return_types=["umido"],
     )
-    # Sacchetto plastica: conferma fuori, nessun rientro.
+    # Sacchetto plastica: conferma fuori, nessun ritiro.
     state = relevant_state({}, collections, dt.date(2026, 12, 20), **kwargs)
     assert state["stato"] == "da_confermare"
     assert state["rifiuti_fuori"] == ["plastica"]
@@ -258,20 +259,22 @@ def test_split_out_and_return_types():
         {}, collections, dt.date(2026, 12, 20), NOW, **kwargs
     )
     assert date == dt.date(2026, 12, 21)
-    # Giorno dopo: nessuna azione rientro per plastica; tocca fuori umido.
+    # Giorno dopo: nessuna azione ritiro per plastica; tocca fuori umido.
     state = relevant_state(records, collections, dt.date(2026, 12, 21), **kwargs)
     assert state["data"] == dt.date(2026, 12, 22)
     assert state["azione"] == "porta_fuori"
     assert state["rifiuti_fuori"] == ["umido", "plastica"]
     assert state["rifiuti_rientro"] == ["umido"]
-    # Nessun promemoria rientro per il sacchetto, anche se attivo.
+    assert state["rifiuti_ritiro"] == ["umido"]
+    assert state["tipi_ritiro"] == state["tipi_rientro"]
+    # Nessun promemoria ritiro per il sacchetto, anche se attivo.
     due = reminders_due(
         records, collections, dt.datetime(2026, 12, 21, 19, 30),
         out_enabled=False, out_time=dt.time(21, 30),
         in_enabled=True, in_time=dt.time(19, 0), **kwargs,
     )
     assert due == []
-    # Segna rientrato non chiude un tipo solo-fuori.
+    # Segna ritirato non chiude un tipo solo-fuori.
     records2, date2 = apply_in(
         records, collections, dt.date(2026, 12, 21), NOW, **kwargs
     )
@@ -282,7 +285,7 @@ def test_split_out_and_return_types():
         collections=collections, return_types=["umido"],
     )
     assert changed and expired == {}
-    # Promemoria fuori misto nomina tutti, rientro solo umido.
+    # Promemoria fuori misto nomina tutti, ritiro solo umido.
     due = reminders_due(
         {}, collections, dt.datetime(2026, 12, 21, 21, 45),
         out_enabled=True, out_time=dt.time(21, 30),
@@ -337,7 +340,7 @@ def test_notification_action_is_date_specific():
     )
     assert date is None and records == {}
 
-    # Rientro datato entro la grazia; oltre grazia non agisce.
+    # Ritiro datato entro la grazia; oltre grazia non agisce.
     records, date = apply_in_on_date(
         {"2026-12-21": {"stato": "fuori"}},
         COLLECTIONS,

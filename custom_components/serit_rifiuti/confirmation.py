@@ -1,18 +1,18 @@
-"""Conferma bidone fuori/rientrato: logica pura, testabile fuori da HA.
+"""Conferma bidone fuori/ritirato: logica pura, testabile fuori da HA.
 
 Lo stato e' per raccolta (data del ritiro) e persistito dal coordinator
 in uno Store dedicato. Stati:
 
 - ``da_confermare``: il bidone va portato fuori (sera prima / mattina);
-- ``fuori``: confermato fuori, va riportato dentro dopo il ritiro;
+- ``fuori``: confermato fuori, va ritirato dopo il ritiro;
 - ``rientrato``: ciclo concluso;
 - ``nessuna_raccolta``: nessuna raccolta nella finestra attiva
-  (oggi/domani, piu' i giorni di grazia per il rientro).
+  (oggi/domani, piu' i giorni di grazia per il ritiro).
 
 Reset automatico: una raccolta passata mai confermata si azzera il
-giorno dopo; un bidone confermato fuori ma mai rientrato resta da
-rientrare per ``reset_days`` giorni dopo il ritiro, poi si azzera da
-solo (cosi' un rientro dimenticato non blocca i cicli successivi).
+giorno dopo; un bidone confermato fuori ma mai ritirato resta da
+ritirare per ``reset_days`` giorni dopo il ritiro, poi si azzera da
+solo (cosi' un ritiro dimenticato non blocca i cicli successivi).
 """
 
 from __future__ import annotations
@@ -120,7 +120,7 @@ def _resolve_types(
     out_types: Any = None,
     return_types: Any = None,
 ) -> tuple[list[str], list[str]]:
-    """Liste fuori/rientro; ``bin_types`` legacy vale per entrambe."""
+    """Liste fuori/ritiro; ``bin_types`` legacy vale per entrambe."""
     if bin_types is not None:
         legacy = normalize_bin_types(bin_types)
         return (
@@ -159,12 +159,12 @@ def relevant_state(
     out_types: Any = None,
     return_types: Any = None,
 ) -> dict[str, Any]:
-    """Stato corrente e azione richiesta, con liste fuori/rientro separate.
+    """Stato corrente e azione richiesta, con liste fuori/ritiro separate.
 
-    Priorita': rientro in ritardo, raccolta di oggi con rientro non
+    Priorita': ritiro in ritardo, raccolta di oggi con ritiro non
     concluso, raccolta di domani da portare fuori, raccolta di oggi
     solo-fuori non confermata/conclusa. Un tipo solo-fuori (sacchetto)
-    confermato non genera mai azione di rientro.
+    confermato non genera mai azione di ritiro.
     """
     out_list, return_list = _resolve_types(bin_types, out_types, return_types)
     tomorrow = today + datetime.timedelta(days=1)
@@ -175,9 +175,11 @@ def relevant_state(
         "rifiuti": [],
         "rifiuti_fuori": [],
         "rifiuti_rientro": [],
+        "rifiuti_ritiro": [],
         "rifiuti_bidone": [],
         "tipi_fuori": out_list,
         "tipi_rientro": return_list,
+        "tipi_ritiro": return_list,
         "tipi_bidone": return_list,
         "azione": AZIONE_NESSUNA,
         "prossima_data": nxt[0] if nxt else None,
@@ -192,43 +194,47 @@ def relevant_state(
             bin_types_on(collections, nxt[0], return_list) if nxt else []
         ),
     }
+    # Alias con la terminologia corrente (ritiro): le chiavi
+    # *_rientro restano per compatibilità con automazioni esistenti.
+    result["prossima_rifiuti_ritiro"] = result["prossima_rifiuti_rientro"]
 
     def fill(date: datetime.date) -> dict[str, Any]:
         status = status_of(records, date)
         fuori = bin_types_on(collections, date, out_list)
-        rientro = bin_types_on(collections, date, return_list)
-        if status == STATUS_FUORI and rientro:
+        ritiro = bin_types_on(collections, date, return_list)
+        if status == STATUS_FUORI and ritiro:
             azione = AZIONE_RIPORTA_DENTRO
-            rilevanti = rientro
+            rilevanti = ritiro
         elif status == STATUS_DA_CONFERMARE and fuori:
             azione = AZIONE_PORTA_FUORI
             rilevanti = fuori
         else:
             azione = AZIONE_NESSUNA
-            rilevanti = rientro or fuori
+            rilevanti = ritiro or fuori
         result.update(
             stato=status,
             data=date,
             rifiuti=list(collections.get(date, [])),
             rifiuti_fuori=fuori,
-            rifiuti_rientro=rientro,
+            rifiuti_rientro=ritiro,
+            rifiuti_ritiro=ritiro,
             rifiuti_bidone=rilevanti,
             azione=azione,
         )
         return result
 
-    # 1) Rientro in ritardo: solo tipi con rientro, entro grazia.
+    # 1) Ritiro in ritardo: solo tipi con ritiro, entro grazia.
     for offset in range(reset_days, 0, -1):
         date = today - datetime.timedelta(days=offset)
         if _has_bin(collections, date, return_list) and status_of(records, date) == STATUS_FUORI:
             return fill(date)
-    # 2) Oggi con rientro non concluso (da portare fuori o da rientrare).
+    # 2) Oggi con ritiro non concluso (da portare fuori o da ritirare).
     if _has_bin(collections, today, return_list) and status_of(records, today) != STATUS_RIENTRATO:
         return fill(today)
     # 3) Domani da portare fuori.
     if _has_bin(collections, tomorrow, out_list):
         return fill(tomorrow)
-    # 4) Oggi solo-fuori non confermato, oppure ciclo concluso/rientrato.
+    # 4) Oggi solo-fuori non confermato, oppure ciclo concluso/ritirato.
     if _has_bin(collections, today, out_list) or _has_bin(collections, today, return_list):
         return fill(today)
     return result
@@ -302,7 +308,7 @@ def apply_in(
     out_types: Any = None,
     return_types: Any = None,
 ) -> tuple[Records, datetime.date | None]:
-    """Segna rientrato: solo raccolte con tipi da rientrare."""
+    """Segna ritirato: solo raccolte con tipi da ritirare."""
     _out_list, return_list = _resolve_types(bin_types, out_types, return_types)
     target = None
     for date in sorted(collections):
@@ -314,7 +320,7 @@ def apply_in(
             target = date
             break
     if target is None and _has_bin(collections, today, return_list):
-        # Bidone fuori senza conferma: il rientro chiude comunque il ciclo.
+        # Bidone fuori senza conferma: il ritiro chiude comunque il ciclo.
         if status_of(records, today) == STATUS_RIENTRATO:
             return records, None
         target = today
@@ -340,7 +346,7 @@ def apply_out_on_date(
     """Segna fuori solo la raccolta indicata dall'azione notifica.
 
     Una notifica vecchia non deve confermare la raccolta successiva:
-    accetta oggi/domani, tipi configurati e stato non già rientrato.
+    accetta oggi/domani, tipi configurati e stato non già ritirato.
     """
     out_list, _return_list = _resolve_types(bin_types, out_types, return_types)
     if date not in (today, today + datetime.timedelta(days=1)):
@@ -369,7 +375,7 @@ def apply_in_on_date(
     out_types: Any = None,
     return_types: Any = None,
 ) -> tuple[Records, datetime.date | None]:
-    """Segna rientrato solo la raccolta indicata dall'azione notifica."""
+    """Segna ritirato solo la raccolta indicata dall'azione notifica."""
     _out_list, return_list = _resolve_types(bin_types, out_types, return_types)
     if date > today or date < today - datetime.timedelta(days=reset_days):
         return records, None
@@ -435,7 +441,7 @@ def expire_records(
                 continue
         elif status == STATUS_FUORI and date < today:
             # Solo-fuori (sacchetto): il giorno dopo non resta nulla
-            # da ritirare, reset immediato. Con rientro: grazia.
+            # da ritirare, reset immediato. Con ritiro: grazia.
             if collections and not _has_bin(
                 collections, date, _resolve_types(None, None, return_types)[1]
             ):
@@ -460,10 +466,10 @@ def reminders_due(
     out_types: Any = None,
     return_types: Any = None,
 ) -> list[dict[str, Any]]:
-    """Promemoria da inviare ora (fuori non confermato / da rientrare).
+    """Promemoria da inviare ora (fuori non confermato / da ritirare).
 
     Ogni promemoria parte una sola volta per raccolta (fuori) o una
-    volta al giorno (rientro, finche' resta fuori entro la grazia):
+    volta al giorno (ritiro, finche' resta fuori entro la grazia):
     i flag di invio stanno nei record e li segna mark_reminder_sent
     solo dopo un invio riuscito.
     """
@@ -496,7 +502,7 @@ def reminders_due(
             record = records.get(date.isoformat()) or {}
             if record.get("promemoria_rientro_inviato_il") == today.isoformat():
                 continue
-            # Un solo promemoria di rientro alla volta: il piu' vecchio.
+            # Un solo promemoria di ritiro alla volta: il piu' vecchio.
             due.append({"tipo": "rientro", "data": date, "rifiuti": list(types)})
             break
 
@@ -555,9 +561,9 @@ def build_bin_reminder(
                 f"fuori. Porta fuori: {elenco}"
             )
     else:
-        title = "⚠️ Bidone da rientrare"
+        title = "⚠️ Bidone da ritirare"
         message = (
             f"Il bidone della raccolta di {quando} ({place}) risulta "
-            f"ancora fuori: riportalo dentro. {elenco}"
+            f"ancora fuori: ritiralo. {elenco}"
         )
     return title, message

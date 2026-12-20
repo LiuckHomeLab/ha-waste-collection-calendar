@@ -168,7 +168,7 @@ class ProssimaRaccoltaSensor(SeritRifiutiSensorBase):
 
 
 class BidoneSensor(SeritRifiutiSensorBase):
-    """Stato conferma bidone: da_confermare/fuori/rientrato/nessuna_raccolta.
+    """Stato conferma bidone: da_confermare/fuori/ritirato/nessuna_raccolta.
 
     Attributi con data e tipi della raccolta corrente, azione richiesta
     (porta_fuori/riporta_dentro/nessuna), orari di conferma e prossima
@@ -183,6 +183,9 @@ class BidoneSensor(SeritRifiutiSensorBase):
         STATUS_NESSUNA,
     ]
     _attr_native_unit_of_measurement = None
+    # Lo stato interno resta "rientrato" (automazioni esistenti);
+    # in interfaccia si legge "Ritirato" via traduzione.
+    _attr_translation_key = "bidone_raccolta"
 
     def __init__(
         self, coordinator: SeritRifiutiCoordinator, entry: ConfigEntry
@@ -219,13 +222,16 @@ class BidoneSensor(SeritRifiutiSensorBase):
             "rifiuti": state["rifiuti"],
             "rifiuti_fuori": state.get("rifiuti_fuori", []),
             "rifiuti_rientro": state.get("rifiuti_rientro", []),
+            "rifiuti_ritiro": state.get("rifiuti_ritiro", []),
             "rifiuti_bidone": state.get("rifiuti_bidone", []),
             "tipi_fuori": state.get("tipi_fuori", []),
             "tipi_rientro": state.get("tipi_rientro", []),
+            "tipi_ritiro": state.get("tipi_ritiro", []),
             "tipi_bidone": state.get("tipi_bidone", []),
             "azione_richiesta": state["azione"],
             "fuori_il": record.get("fuori_il"),
             "rientrato_il": record.get("rientrato_il"),
+            "ritirato_il": record.get("rientrato_il"),
             "prossima_raccolta": (
                 prossima.isoformat() if prossima else None
             ),
@@ -235,6 +241,9 @@ class BidoneSensor(SeritRifiutiSensorBase):
             ),
             "prossima_rifiuti_rientro": state.get(
                 "prossima_rifiuti_rientro", []
+            ),
+            "prossima_rifiuti_ritiro": state.get(
+                "prossima_rifiuti_ritiro", []
             ),
             "prossima_rifiuti_bidone": state.get(
                 "prossima_rifiuti_bidone", []

@@ -24,6 +24,7 @@ from .const import (
     CONF_BIN_OUT_TYPES,
     CONF_BIN_RETURN_TYPES,
     CONF_BIN_TYPES,
+    CONF_CALENDAR_CHANGE_NOTIFY_ENABLED,
     CONF_BIN_RETURN_REMINDER_ENABLED,
     CONF_BIN_RETURN_REMINDER_TIME,
     CONF_CALENDARIO,
@@ -67,6 +68,7 @@ def _notify_schema(
     time: str = DEFAULT_NOTIFY_TIME,
     targets: list[str] | None = None,
     when_empty: bool = True,
+    calendar_change: bool = True,
 ) -> vol.Schema:
     return vol.Schema(
         {
@@ -82,6 +84,9 @@ def _notify_schema(
             vol.Required(CONF_NOTIFY_WHEN_EMPTY, default=when_empty): (
                 selector.BooleanSelector()
             ),
+            vol.Required(
+                CONF_CALENDAR_CHANGE_NOTIFY_ENABLED, default=calendar_change
+            ): selector.BooleanSelector(),
         }
     )
 
@@ -105,6 +110,7 @@ def _option_defaults() -> dict[str, Any]:
         CONF_NOTIFY_TIME: DEFAULT_NOTIFY_TIME,
         CONF_NOTIFY_TARGETS: [],
         CONF_NOTIFY_WHEN_EMPTY: True,
+        CONF_CALENDAR_CHANGE_NOTIFY_ENABLED: True,
         CONF_BIN_REMINDER_ENABLED: False,
         CONF_BIN_REMINDER_TIME: DEFAULT_BIN_REMINDER_TIME,
         CONF_BIN_RETURN_REMINDER_ENABLED: False,
@@ -338,6 +344,9 @@ class _SeritFlowMixin:
             ),
             CONF_NOTIFY_TARGETS: user_input.get(CONF_NOTIFY_TARGETS, []),
             CONF_NOTIFY_WHEN_EMPTY: user_input[CONF_NOTIFY_WHEN_EMPTY],
+            CONF_CALENDAR_CHANGE_NOTIFY_ENABLED: user_input.get(
+                CONF_CALENDAR_CHANGE_NOTIFY_ENABLED, True
+            ),
         }
 
     def _bin_data(self, user_input: dict[str, Any]) -> dict[str, Any]:
@@ -527,6 +536,11 @@ class SeritRifiutiOptionsFlow(_SeritFlowMixin, config_entries.OptionsFlow):
                     user_input,
                     CONF_NOTIFY_WHEN_EMPTY,
                     self._current(CONF_NOTIFY_WHEN_EMPTY, True),
+                ),
+                form_value(
+                    user_input,
+                    CONF_CALENDAR_CHANGE_NOTIFY_ENABLED,
+                    self._current(CONF_CALENDAR_CHANGE_NOTIFY_ENABLED, True),
                 ),
             ),
             errors=errors,

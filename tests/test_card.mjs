@@ -167,7 +167,7 @@ base["button.bidone_segna_fuori"].state = "2026-12-19T20:00:00+01:00";
   assert.equal(buttons[0].disabled, true, "doppio tocco bloccato");
 }
 
-// 2) Fuori (giorno del ritiro): chip ok con ora + rientrato/annulla.
+// 2) Fuori (giorno del ritiro): chip ok con ora + ritirato/annulla.
 {
   const { html, buttons, calls } = makeCard({
     ...base,
@@ -188,17 +188,17 @@ base["button.bidone_segna_fuori"].state = "2026-12-19T20:00:00+01:00";
     }),
   });
   assert.match(html, /Oggi raccolta: 🧴 Plastica {2}📄 Carta {2}🍌 Umido/);
-  assert.match(html, /chip ok">✓ Fuori dalle 20:14 · da rientrare solo 🍌 Umido</);
+  assert.match(html, /chip ok">✓ Fuori dalle 20:14 · da ritirare solo 🍌 Umido</);
   assert.equal(html.match(/Plastica/g).length, 1, "tipi una sola volta");
   assert.match(html, /Prossima raccolta:/);
-  assert.deepEqual(buttons.map((b) => b.label), ["Segna rientrato", "Annulla"]);
+  assert.deepEqual(buttons.map((b) => b.label), ["Segna ritirato", "Annulla"]);
   await buttons[1].click();
   assert.deepEqual(calls, [
     ["button", "press", { entity_id: "button.bidone_annulla_conferma" }],
   ]);
 }
 
-// 3) Rientrato: chip neutra, nessun pulsante, prossima raccolta.
+// 3) Ritirato: chip neutra, nessun pulsante, prossima raccolta.
 {
   const { html, buttons } = makeCard({
     ...base,
@@ -216,7 +216,7 @@ base["button.bidone_segna_fuori"].state = "2026-12-19T20:00:00+01:00";
     }),
   });
   assert.match(html, /Domani non è previsto alcun ritiro 🎉/);
-  assert.match(html, /chip done">Bidone rientrato</);
+  assert.match(html, /chip done">Bidone ritirato</);
   assert.match(html, /Prossima raccolta: .* · 🍌 Umido/);
   assert.equal(buttons.length, 0);
 }
@@ -295,7 +295,7 @@ for (const extra of [
 
 console.log("test_card.mjs: tutti i casi OK");
 
-// Solo-fuori (sacchetto): fuori confermato, nessun pulsante rientro.
+// Solo-fuori (sacchetto): fuori confermato, nessun pulsante ritiro.
 {
   const { html, buttons } = makeCard({
     ...base,
@@ -332,7 +332,7 @@ console.log("test_card.mjs: tutti i casi OK");
   assert.deepEqual(buttons.map((b) => b.label), ["Annulla"]);
 }
 
-// Rientro di tutti i tipi: nessun sottoinsieme, chip senza tipi.
+// Ritiro di tutti i tipi: nessun sottoinsieme, chip senza tipi.
 {
   const { html, buttons } = makeCard({
     ...base,
@@ -345,9 +345,9 @@ console.log("test_card.mjs: tutti i casi OK");
       fuori_il: fuoriIeriSera.toISOString(),
     }),
   });
-  assert.match(html, /chip ok">✓ Fuori dalle 20:14 · da rientrare</);
+  assert.match(html, /chip ok">✓ Fuori dalle 20:14 · da ritirare</);
   assert.equal(html.match(/Umido/g).length, 1, "tipi una sola volta");
-  assert.deepEqual(buttons.map((b) => b.label), ["Segna rientrato", "Annulla"]);
+  assert.deepEqual(buttons.map((b) => b.label), ["Segna ritirato", "Annulla"]);
 }
 
 // Da confermare solo un sottoinsieme: la chip lo nomina.

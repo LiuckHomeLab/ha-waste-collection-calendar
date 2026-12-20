@@ -35,7 +35,7 @@ async def async_setup_entry(
             ),
             BidoneButton(
                 coordinator, entry, "rientrato",
-                "Bidone segna rientrato", "bidone_segna_rientrato",
+                "Bidone segna ritirato", "bidone_segna_rientrato",
                 "mdi:arrow-down-circle-outline",
             ),
             BidoneButton(
@@ -85,7 +85,7 @@ class InviaNotificaButton(
 class BidoneButton(
     CoordinatorEntity[SeritRifiutiCoordinator], ButtonEntity
 ):
-    """Conferma bidone fuori/rientrato (o annulla la conferma)."""
+    """Conferma bidone fuori/ritirato (o annulla la conferma)."""
 
     _attr_has_entity_name = False
 

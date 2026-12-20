@@ -23,7 +23,8 @@
           "notify_enabled": "Enable evening notification",
           "notify_time": "Send time",
           "notify_targets": "Recipients",
-          "notify_when_empty": "Notify even if there is no collection tomorrow"
+          "notify_when_empty": "Notify even if there is no collection tomorrow",
+          "calendar_change_notify_enabled": "Notify when the official PDF changes (with the differences)"
         }
       }
     },
@@ -42,7 +43,7 @@
         "title": "Waste Collection Calendar",
         "menu_options": {
           "notify": "Evening notification (time and recipients)",
-          "bidone": "Bin confirmation (out/in reminders)",
+          "bidone": "Bin confirmation (out/retrieval reminders)",
           "calendario": "Calendar and zone"
         }
       },
@@ -68,19 +69,20 @@
           "notify_enabled": "Enable evening notification",
           "notify_time": "Send time",
           "notify_targets": "Recipients",
-          "notify_when_empty": "Notify even if there is no collection tomorrow"
+          "notify_when_empty": "Notify even if there is no collection tomorrow",
+          "calendar_change_notify_enabled": "Notify when the official PDF changes (with the differences)"
         }
       },
       "bidone": {
         "title": "Bin confirmation",
-        "description": "Choose separately which waste types need out confirmation and which need return confirmation the next day. Default out: all types (including bags and bundles); default return: residual, organic and glass. An out-only type never creates a return state, button or reminder. Optional reminders when not confirmed; no recipients means no messages.",
+        "description": "Choose separately which waste types need out confirmation and which need retrieval confirmation the next day. Default out: all types (including bags and bundles); default retrieval: residual, organic and glass. An out-only type never creates a retrieval state, button or reminder. Optional reminders when not confirmed; no recipients means no messages.",
         "data": {
           "bin_out_types": "Waste types to confirm out",
-          "bin_return_types": "Waste types to confirm returned (next day)",
+          "bin_return_types": "Waste types to confirm retrieved (next day)",
           "bin_reminder_enabled": "Bin-out reminder (evening before)",
           "bin_reminder_time": "Bin-out reminder time",
-          "bin_return_reminder_enabled": "Bin-return reminder",
-          "bin_return_reminder_time": "Bin-return reminder time",
+          "bin_return_reminder_enabled": "Bin retrieval reminder",
+          "bin_return_reminder_time": "Bin retrieval reminder time",
           "bin_reminder_targets": "Recipients",
           "bin_reset_days": "Automatic reset after (days from collection)"
         }
@@ -127,8 +129,8 @@
       }
     },
     "segna_bidone_rientrato": {
-      "name": "Mark bin back in",
-      "description": "Confirm the bin has been brought back in after collection.",
+      "name": "Mark bin retrieved (legacy)",
+      "description": "Legacy alias of segna_bidone_ritirato, kept for existing automations.",
       "fields": {
         "entry_id": {
           "name": "Configuration ID",
@@ -143,6 +145,28 @@
         "entry_id": {
           "name": "Configuration ID",
           "description": "Only with multiple Waste Collection Calendar configurations."
+        }
+      }
+    },
+    "segna_bidone_ritirato": {
+      "name": "Mark bin retrieved",
+      "description": "Confirm the bin has been retrieved after collection.",
+      "fields": {
+        "entry_id": {
+          "name": "Configuration ID",
+          "description": "Only with multiple Waste Collection Calendar configurations."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "bidone_raccolta": {
+        "state": {
+          "da_confermare": "To confirm",
+          "fuori": "Out",
+          "rientrato": "Retrieved",
+          "nessuna_raccolta": "No collection"
         }
       }
     }

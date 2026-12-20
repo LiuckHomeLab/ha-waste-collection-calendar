@@ -38,7 +38,7 @@ schema settimanale approssimato.
 | `button.rifiuti_invia_notifica` | Invia subito la notifica per domani (prova) |
 | `sensor.bidone_raccolta` | Conferma bidone: `da_confermare` / `fuori` / `rientrato` / `nessuna_raccolta`, con attributi data, tipi, azione richiesta e orari di conferma |
 | `binary_sensor.bidone_fuori` | Acceso quando il bidone della raccolta corrente è confermato fuori |
-| `button.bidone_segna_fuori` / `button.bidone_segna_rientrato` / `button.bidone_annulla_conferma` | Segnano il bidone fuori, rientrato, o annullano la conferma |
+| `button.bidone_segna_fuori` / `button.bidone_segna_rientrato` / `button.bidone_annulla_conferma` | Segnano il bidone fuori, ritirato, o annullano la conferma |
 
 I tipi di rifiuto sono esposti in minuscolo: `secco`, `umido`, `carta`,
 `plastica` (plastica e lattine sono un'unica raccolta), `verde`, `vetro`.
@@ -91,6 +91,7 @@ riselezionare calendario e zona) puoi attivare la notifica serale:
   l'app Home Assistant);
 - **Avvisa anche se domani non c'è ritiro**: se disattivato, la
   notifica parte solo le sere prima di una raccolta.
+- **Avvisa se cambia il PDF ufficiale**: vedi sotto.
 
 Il messaggio è del tipo *"Stasera porta fuori: 🗑️ Secco 🍌 Umido"*.
 Con il pulsante `button.rifiuti_invia_notifica` puoi provarla subito.
@@ -99,7 +100,7 @@ telefoni con app Home Assistant la notifica porta il pulsante
 **Segna fuori**: toccandolo si conferma quella raccolta e la stessa
 notifica viene cancellata anche dagli altri telefoni destinatari.
 
-### Conferma bidone fuori / rientrato
+### Conferma bidone fuori / ritirato
 
 Lo stato del bidone è tenuto per raccolta e sopravvive ai riavvii:
 la sera prima (o la mattina del ritiro) è `da_confermare`, con
@@ -107,37 +108,67 @@ la sera prima (o la mattina del ritiro) è `da_confermare`, con
 `serit_rifiuti.segna_bidone_fuori`) diventa `fuori`, dopo il ritiro
 `button.bidone_segna_rientrato` lo chiude come `rientrato`.
 `button.bidone_annulla_conferma` annulla una conferma sbagliata.
+In interfaccia si legge **ritirato/da ritirare**; per compatibilità
+con le automazioni esistenti restano invariati entity_id, stato
+interno `rientrato` e servizio legacy
+`serit_rifiuti.segna_bidone_rientrato` (nuovo alias:
+`serit_rifiuti.segna_bidone_ritirato`; nuovi attributi
+`rifiuti_ritiro`/`tipi_ritiro`/`ritirato_il` accanto ai legacy
+`*_rientro`).
 
 Da **Configura → Conferma bidone** si scelgono separatamente i
-**tipi da confermare fuori** e i **tipi da confermare rientro il
-giorno dopo**. Default fuori: **tutti i tipi** (anche sacchetti e
-fasci); default rientro: **secco, umido e vetro**. Un tipo solo-fuori,
+**tipi da confermare fuori** e i **tipi da ritirare il giorno
+dopo**. Default fuori: **tutti i tipi** (anche sacchetti e
+fasci); default ritiro: **secco, umido e vetro**. Un tipo solo-fuori,
 per esempio un sacchetto di plastica, non genera stato, pulsante o
-promemoria di rientro: il giorno dopo non c'è nulla da ritirare.
+promemoria di ritiro: il giorno dopo non c'è nulla da ritirare.
 Entrambe le selezioni si possono ridurre o svuotare del tutto.
-Esempio: fuori tutti, rientro solo umido. La notifica serale generale
+Esempio: fuori tutti, ritiro solo umido. La notifica serale generale
 resta per tutti i tipi raccolti. Le configurazioni precedenti con una
 sola lista la usano per entrambe le direzioni finché non vengono
 salvate le nuove opzioni.
 
 - **Reset automatico**: una raccolta mai confermata si azzera il
-  giorno dopo; un bidone fuori mai rientrato resta da rientrare per
+  giorno dopo; un bidone fuori mai ritirato resta da ritirare per
   i giorni di grazia configurati (predefinito 2), poi si azzera da
   solo senza bloccare i cicli successivi.
 - **Promemoria opzionali** da **Configura → Conferma bidone**:
   avviso la sera prima se la raccolta non risulta fuori entro l'orario
   scelto (proposto 21:30, con recupero una volta la mattina del
   ritiro se Home Assistant era spento) e avviso il giorno del ritiro
-  se il bidone da rientrare non risulta rientrato entro l'orario scelto (proposto 19:00,
+  se il bidone da ritirare non risulta ritirato entro l'orario scelto (proposto 19:00,
   ripetuto una volta al giorno finché resta fuori). Disattivati e
   **senza destinatari di default**: vanno attivati e i destinatari
   `notify.*` scelti esplicitamente. Anche questi promemoria portano
-  il pulsante di conferma (**Segna fuori** / **Segna rientrato**) e
+  il pulsante di conferma (**Segna fuori** / **Segna ritirato**) e
   riusano il tag della notifica serale, sostituendola.
 - In plancia la conferma è integrata nella card Waste Collection Calendar inclusa
-  (chip di stato e pulsanti *Segna fuori* / *Segna rientrato* /
+  (chip di stato e pulsanti *Segna fuori* / *Segna ritirato* /
   *Annulla*); i tre pulsanti restano comunque utilizzabili in una card
   entità standard o nelle automazioni.
+
+### Avviso cambiamenti del PDF ufficiale
+
+A ogni controllo (ogni 12 ore) il nuovo PDF viene confrontato con
+l'ultimo calendario in cache, per la sola zona configurata e solo
+sulle date da oggi in poi presenti in entrambi. Se qualche raccolta
+futura è cambiata — ritiro spostato, aggiunto o tolto — arriva un
+avviso **♻️ Calendario rifiuti aggiornato** con l'elenco delle
+differenze (data, prima → ora): sul telefono ai destinatari già
+configurati per notifica serale e/o promemoria bidone, e in Home
+Assistant come notifica persistente con l'elenco completo e il link
+al PDF ufficiale.
+
+Niente falsi positivi: il primo download non avvisa (nessuna base di
+confronto); un PDF rigenerato con logo, contatti o metadati diversi
+ma stesse raccolte non avvisa; a cavallo d'anno i mesi nuovi del
+calendario successivo non sono "cambiamenti" — conta solo se gennaio
+differisce dall'anteprima già pubblicata nel PDF dell'anno prima.
+L'avviso resta pendente finché non viene consegnato, così un riavvio
+o un invio fallito non lo perdono e non si ripete a ogni controllo.
+Si può disattivare da **Configura → Notifica serale → Avvisa se
+cambia il PDF ufficiale** (attivo di default, anche per le
+configurazioni esistenti).
 
 ### Export calendario ICS
 
@@ -191,7 +222,7 @@ nel file (`X-WR-TIMEZONE`) con suggerimento di aggiornamento ogni
 L'integrazione registra automaticamente la card **Waste Collection Calendar**,
 disponibile nel selettore card di Lovelace. Mostra cosa portare fuori
 stasera, quando diversa da domani la prossima raccolta e la conferma
-bidone fuori/rientrato. **Tenendo premuta la card** si apre una modale
+bidone fuori/ritirato. **Tenendo premuta la card** si apre una modale
 con le prossime raccolte, raggruppate per settimana e con lo stato di
 conferma della prima:
 
@@ -199,8 +230,8 @@ conferma della prima:
   tipi configurati con bidone) con pulsante
   *Segna fuori* la sera prima o la mattina del ritiro;
 - **Bidone <tipo> fuori dalle HH:MM** (chip verde) con pulsanti
-  *Segna rientrato* e *Annulla* dopo la conferma;
-- **Bidone rientrato** (chip neutra, nessun pulsante) a ciclo chiuso.
+  *Segna ritirato* e *Annulla* dopo la conferma;
+- **Bidone ritirato** (chip neutra, nessun pulsante) a ciclo chiuso.
 
 La card trova da sola sensori e pulsanti dell'integrazione, anche con
 prefisso dispositivo; se il sensore bidone manca mostra solo la
@@ -214,7 +245,7 @@ type: custom:serit-rifiuti-card
 # entity_next: sensor.prossima_raccolta_rifiuti # opzionale
 # entity_bidone: sensor.bidone_raccolta         # opzionale
 # button_fuori: button.bidone_segna_fuori          # opzionale
-# button_rientrato: button.bidone_segna_rientrato  # opzionale
+# button_ritirato: button.bidone_segna_rientrato  # opzionale (button_rientrato legacy)
 # button_annulla: button.bidone_annulla_conferma   # opzionale
 # show_bidone: true   # opzionale, false nasconde chip e pulsanti bidone
 # title: Raccolta differenziata                 # opzionale

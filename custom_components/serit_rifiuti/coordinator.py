@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -14,6 +15,11 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
+from .calendar_change import (
+    change_fingerprint,
+    diff_calendar_days,
+    merge_changes,
+)
 from .catalog import async_fetch_catalog, find_candidates
 from .confirmation import (
     DEFAULT_RESET_DAYS,
@@ -61,6 +67,7 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         bin_reset_days: int = DEFAULT_RESET_DAYS,
         bin_out_types: list[str] | None = None,
         bin_return_types: list[str] | None = None,
+        calendar_change_alerts: bool = True,
     ) -> None:
         super().__init__(
             hass,
@@ -78,10 +85,10 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self._cache: dict[str, Any] | None = None
         self.entry_id = store_key
-        # Conferma bidone fuori/rientrato: Store separato dalla cache
+        # Conferma bidone fuori/ritirato: Store separato dalla cache
         # calendario, cosi' un refresh del PDF non la azzera mai.
         self.bin_reset_days = max(0, int(bin_reset_days))
-        # Liste separate fuori/rientro; lista vuota salvata = nessuna
+        # Liste separate fuori/ritiro; lista vuota salvata = nessuna
         # conferma in quella direzione, assente = default sensato.
         self.bin_out_types = normalize_bin_types(
             bin_out_types, DEFAULT_BIN_OUT_TYPES
@@ -97,6 +104,15 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # tag dopo una conferma, da qualunque superficie arrivi.
         self.notification_clear_callback: (
             Callable[[str, datetime.date], Awaitable[None]] | None
+        ) = None
+        # Avviso cambiamenti PDF ufficiale: impostato da __init__
+        # prima del primo refresh. Riceve il payload persistito
+        # (differenze, url, id) e restituisce True se consegnato ad
+        # almeno un canale; finche' non lo e', resta pendente in
+        # cache e viene riprovato, senza duplicati a regime.
+        self.calendar_change_alerts = bool(calendar_change_alerts)
+        self.calendar_change_callback: (
+            Callable[[dict[str, Any]], Awaitable[bool]] | None
         ) = None
 
     @property
@@ -123,6 +139,51 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
                 if changed:
                     await self._async_save_bin_records()
+
+    def _calendar_identity(self) -> dict[str, Any]:
+        """Identità del calendario configurato, salvata in cache.
+
+        Se l'utente cambia comune/zona/calendario, la vecchia cache
+        non è una base di confronto: niente avviso "cambiato" per un
+        calendario semplicemente diverso.
+        """
+        return {
+            "calendario": self.calendario,
+            "comune": self.comune,
+            "zona": self.zona,
+            "pdf_url": self.pdf_url or "",
+        }
+
+    async def async_deliver_pending_calendar_change(self) -> bool:
+        """Consegna l'avviso cambiamenti pendente, se presente.
+
+        L'avviso resta in cache finché un canale (telefono o notifica
+        persistente) non lo accetta: un riavvio o un invio fallito
+        non lo perdono, e a consegna avvenuta non si ripete.
+        """
+        if not self._cache:
+            return False
+        pending = self._cache.get("pending_calendar_change")
+        if not pending:
+            return False
+        if not self.calendar_change_alerts:
+            self._cache.pop("pending_calendar_change", None)
+            await self._store.async_save(self._cache)
+            return False
+        if self.calendar_change_callback is None:
+            return False
+        try:
+            delivered = await self.calendar_change_callback(dict(pending))
+        except Exception:  # noqa: BLE001 - resta pendente, si riprova
+            _LOGGER.exception("Avviso cambiamenti calendario non consegnato")
+            return False
+        if not delivered:
+            return False
+        current = self._cache.get("pending_calendar_change") or {}
+        if current.get("id") == pending.get("id"):
+            self._cache.pop("pending_calendar_change", None)
+            await self._store.async_save(self._cache)
+        return True
 
     async def _async_discover_pdf_url(self) -> str:
         """Trova il PDF del calendario scelto (Gespa, fallback Serit).
@@ -180,9 +241,39 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "Aggiornamento calendario rifiuti fallito (%s), uso la cache",
                     err,
                 )
+                await self.async_deliver_pending_calendar_change()
                 return self._cache
             raise UpdateFailed(f"Impossibile leggere il calendario rifiuti: {err}") from err
 
+        # Avviso cambiamenti: confronto con la cache precedente solo
+        # se esiste già (primo download = nessuna base, nessun
+        # avviso) e riguarda lo stesso calendario configurato. Le
+        # cache create prima di questa versione non hanno identità:
+        # sono l'ultimo calendario scaricato per questa entry, quindi
+        # il confronto resta valido e coglie anche un cambio PDF
+        # avvenuto mentre HA era spento o prima dell'aggiornamento.
+        old_cache = self._cache or {}
+        identity = self._calendar_identity()
+        same_calendar = old_cache.get("identity") in (None, identity)
+        pdf_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+        changes = (
+            diff_calendar_days(
+                old_cache.get("days"), days, self.zona,
+                dt_util.now().date(),
+            )
+            if self.calendar_change_alerts and same_calendar
+            else []
+        )
+        if (
+            old_cache.get("pdf_sha256")
+            and old_cache["pdf_sha256"] != pdf_sha256
+            and not changes
+        ):
+            _LOGGER.info(
+                "PDF calendario rifiuti cambiato (%s) ma raccolte "
+                "future invariate: nessun avviso",
+                url,
+            )
         merged: dict[str, Any] = {}
         if self._cache:
             merged.update(self._cache.get("days", {}))
@@ -195,10 +286,48 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if int(day[:4]) >= current_year - 1
         }
         ir.async_delete_issue(self.hass, DOMAIN, "calendario_non_leggibile")
-        data = {"days": merged, "source_url": url, "year": year}
+        data: dict[str, Any] = {
+            "days": merged,
+            "source_url": url,
+            "year": year,
+            "pdf_sha256": pdf_sha256,
+            "identity": identity,
+        }
+        pending = (
+            old_cache.get("pending_calendar_change")
+            if self.calendar_change_alerts and same_calendar
+            else None
+        )
+        if changes:
+            merged_changes = merge_changes(
+                (pending or {}).get("changes", []), changes
+            )
+            pending = (
+                {
+                    "id": change_fingerprint(merged_changes),
+                    "changes": merged_changes,
+                    "source_url": url,
+                    "year": year,
+                    "detected_at": dt_util.now().isoformat(
+                        timespec="seconds"
+                    ),
+                }
+                if merged_changes
+                else None
+            )
+        if pending:
+            data["pending_calendar_change"] = pending
         self._cache = data
         self.source_url = url
         await self._store.async_save(data)
+        if pending:
+            _LOGGER.info(
+                "Calendario rifiuti cambiato: %d date future "
+                "modificate (%s)",
+                len(pending.get("changes", [])),
+                url,
+            )
+            await self.async_deliver_pending_calendar_change()
         return data
 
     def collections_on(self, date: datetime.date) -> list[str]:
@@ -308,7 +437,7 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         return text, ics_filename(self.device_name), count_events(text)
 
-    # -- conferma bidone fuori/rientrato -------------------------------
+    # -- conferma bidone fuori/ritirato -------------------------------
 
     def _bin_collections(self) -> dict[datetime.date, list[str]]:
         today = dt_util.now().date()
@@ -332,7 +461,7 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await self._bin_store.async_save({"records": self.bin_records})
 
     async def async_bin_action(self, action: str) -> datetime.date | None:
-        """Applica segna fuori/rientrato/annulla e persiste subito."""
+        """Applica segna fuori/ritirato/annulla e persiste subito."""
         today = dt_util.now().date()
         collections = self._bin_collections()
         now_iso = dt_util.now().isoformat(timespec="seconds")

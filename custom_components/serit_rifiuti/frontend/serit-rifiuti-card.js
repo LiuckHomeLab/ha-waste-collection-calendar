@@ -1,6 +1,6 @@
 // Waste Collection Calendar Card — card Lovelace inclusa nell'integrazione Waste Collection Calendar.
 // Mostra cosa portare fuori stasera per la raccolta di domani e, se il
-// sensore bidone è presente, lo stato di conferma fuori/rientrato con i
+// sensore bidone è presente, lo stato di conferma fuori/ritirato con i
 // pulsanti per segnarlo (render approvato il 19/12/2026; chip senza
 // duplicazione dei tipi, render approvato il 20/12/2026).
 // Pressione lunga sulla card: modale con le prossime raccolte
@@ -12,7 +12,7 @@
 //   entity_next: sensor.prossima_raccolta_rifiuti  # opzionale
 //   entity_bidone: sensor.bidone_raccolta    # opzionale
 //   button_fuori: button.bidone_segna_fuori          # opzionale
-//   button_rientrato: button.bidone_segna_rientrato  # opzionale
+//   button_ritirato: button.bidone_segna_rientrato  # opzionale (button_rientrato legacy)
 //   button_annulla: button.bidone_annulla_conferma   # opzionale
 //   show_bidone: true                        # opzionale, false nasconde
 //                                            # chip e pulsanti bidone
@@ -24,10 +24,10 @@
 // come accade nelle nuove installazioni. Se il sensore bidone manca (o è
 // unavailable/unknown) la card degrada alla sola vista raccolta, senza
 // chip né pulsanti; se mancano i pulsanti bidone usa i servizi
-// serit_rifiuti.segna_bidone_fuori / segna_bidone_rientrato /
+// serit_rifiuti.segna_bidone_fuori / segna_bidone_ritirato /
 // annulla_conferma_bidone.
 
-const CARD_VERSION = "1.5.6";
+const CARD_VERSION = "1.5.7";
 
 const ICONE = {
   plastica: "🧴",
@@ -49,13 +49,14 @@ const AZIONI_BIDONE = {
     suffix: "_bidone_segna_fuori",
     service: "segna_bidone_fuori",
   },
-  rientrato: {
-    label: "Segna rientrato",
+  ritirato: {
+    label: "Segna ritirato",
     classe: "primary",
-    configKey: "button_rientrato",
+    configKey: "button_ritirato",
+    legacyConfigKey: "button_rientrato",
     defaultId: "button.bidone_segna_rientrato",
     suffix: "_bidone_segna_rientrato",
-    service: "segna_bidone_rientrato",
+    service: "segna_bidone_ritirato",
   },
   annulla: {
     label: "Annulla",
@@ -175,7 +176,8 @@ class SeritRifiutiCard extends HTMLElement {
       const prefix = this._bidonePrefix || "";
       const button = this._resolve(
         "button",
-        this._config[spec.configKey],
+        this._config[spec.configKey] ||
+          (spec.legacyConfigKey && this._config[spec.legacyConfigKey]),
         spec.defaultId,
         spec.suffix,
         prefix
@@ -303,7 +305,7 @@ class SeritRifiutiCard extends HTMLElement {
           stato = "✓ Fuori confermato";
           classeStato = "ok";
         } else if (statoBidone === "rientrato") {
-          stato = "Bidone rientrato";
+          stato = "Bidone ritirato";
           classeStato = "future";
         }
       }
@@ -403,7 +405,7 @@ class SeritRifiutiCard extends HTMLElement {
 
     // Chip e pulsanti conferma bidone, allineati al render approvato:
     // da confermare -> chip avviso + "Segna fuori"; fuori -> chip ok
-    // con ora + "Segna rientrato"/"Annulla"; rientrato -> chip neutra
+    // con ora + "Segna ritirato"/"Annulla"; ritirato -> chip neutra
     // senza pulsanti; nessuna raccolta o sensore assente -> niente.
     let chip = "";
     let azioni = [];
@@ -425,11 +427,11 @@ class SeritRifiutiCard extends HTMLElement {
         }
       }
       const tipiFuori = attrs.rifiuti_fuori || attrs.rifiuti_bidone || tipi;
-      const tipiRientro = attrs.rifiuti_rientro || [];
+      const tipiRitiro = (attrs.rifiuti_ritiro || attrs.rifiuti_rientro) || [];
       const azione = attrs.azione_richiesta || "";
       // I tipi compaiono una sola volta, nella riga principale: la chip
       // dice solo lo stato e nomina dei tipi soltanto quando sono un
-      // sottoinsieme da distinguere (es. rientra solo l'umido).
+      // sottoinsieme da distinguere (es. si ritira solo l'umido).
       const sottoinsieme = (parte) =>
         parte.length > 0 &&
         parte.length < tipi.length &&
@@ -441,8 +443,8 @@ class SeritRifiutiCard extends HTMLElement {
         chip = `<span class="chip warn">${escapeHtml(testo)}</span>`;
         azioni = ["fuori"];
       } else {
-        // Solo-fuori (sacchetto/fascio): nessun rientro da chiedere.
-        const daRientrare = azione === "riporta_dentro" && tipiRientro.length;
+        // Solo-fuori (sacchetto/fascio): nessun ritiro da chiedere.
+        const daRitirare = azione === "riporta_dentro" && tipiRitiro.length;
         let suffissoOra = "";
         const fuoriIl = attrs.fuori_il ? new Date(attrs.fuori_il) : null;
         if (fuoriIl && !Number.isNaN(fuoriIl.getTime())) {
@@ -458,23 +460,23 @@ class SeritRifiutiCard extends HTMLElement {
               : ` da ${dataBreve(isoLocale(fuoriIl))} ${ora}`;
         }
         let testo;
-        if (daRientrare) {
-          testo = sottoinsieme(tipiRientro)
-            ? `✓ Fuori${suffissoOra} · da rientrare solo ${elencoTipi(tipiRientro)}`
-            : `✓ Fuori${suffissoOra} · da rientrare`;
+        if (daRitirare) {
+          testo = sottoinsieme(tipiRitiro)
+            ? `✓ Fuori${suffissoOra} · da ritirare solo ${elencoTipi(tipiRitiro)}`
+            : `✓ Fuori${suffissoOra} · da ritirare`;
         } else {
           testo = sottoinsieme(tipiFuori)
             ? `✓ Fuori confermato: ${elencoTipi(tipiFuori)}${suffissoOra}`
             : `✓ Fuori confermato${suffissoOra}`;
         }
         chip = `<span class="chip ok">${escapeHtml(testo)}</span>`;
-        azioni = daRientrare ? ["rientrato", "annulla"] : ["annulla"];
+        azioni = daRitirare ? ["ritirato", "annulla"] : ["annulla"];
       }
     } else if (statoBidone === "rientrato") {
       const attrs = bidoneObj.attributes || {};
       chip = `<span class="chip done">${
-        (attrs.rifiuti_rientro || []).length
-          ? "Bidone rientrato"
+        ((attrs.rifiuti_ritiro || attrs.rifiuti_rientro) || []).length
+          ? "Bidone ritirato"
           : "Fuori confermato"
       }</span>`;
     }

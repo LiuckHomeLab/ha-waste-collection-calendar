@@ -10,13 +10,14 @@ CONF_NOTIFY_ENABLED = "notify_enabled"
 CONF_NOTIFY_TIME = "notify_time"
 CONF_NOTIFY_TARGETS = "notify_targets"
 CONF_NOTIFY_WHEN_EMPTY = "notify_when_empty"
+CONF_CALENDAR_CHANGE_NOTIFY_ENABLED = "calendar_change_notify_enabled"
 CONF_BIN_REMINDER_ENABLED = "bin_reminder_enabled"
 CONF_BIN_REMINDER_TIME = "bin_reminder_time"
 CONF_BIN_RETURN_REMINDER_ENABLED = "bin_return_reminder_enabled"
 CONF_BIN_RETURN_REMINDER_TIME = "bin_return_reminder_time"
 CONF_BIN_REMINDER_TARGETS = "bin_reminder_targets"
 CONF_BIN_RESET_DAYS = "bin_reset_days"
-CONF_BIN_TYPES = "bin_types"  # legacy v<=1.4.3: stessa lista fuori/rientro
+CONF_BIN_TYPES = "bin_types"  # legacy v<=1.4.3: stessa lista fuori/ritiro
 CONF_BIN_OUT_TYPES = "bin_out_types"
 CONF_BIN_RETURN_TYPES = "bin_return_types"
 
@@ -25,7 +26,7 @@ DEFAULT_NOTIFY_TIME = "20:00:00"
 # (nessun default personale); orari proposti nel form opzioni.
 DEFAULT_BIN_REMINDER_TIME = "21:30:00"
 DEFAULT_BIN_RETURN_REMINDER_TIME = "19:00:00"
-# Giorni dopo il ritiro in cui un bidone "fuori" resta da rientrare
+# Giorni dopo il ritiro in cui un bidone "fuori" resta da ritirare
 # prima del reset automatico.
 DEFAULT_BIN_RESET_DAYS = 2
 
@@ -40,6 +41,7 @@ ALL_OPTION_KEYS = (
     CONF_NOTIFY_TIME,
     CONF_NOTIFY_TARGETS,
     CONF_NOTIFY_WHEN_EMPTY,
+    CONF_CALENDAR_CHANGE_NOTIFY_ENABLED,
     CONF_BIN_REMINDER_ENABLED,
     CONF_BIN_REMINDER_TIME,
     CONF_BIN_RETURN_REMINDER_ENABLED,
@@ -80,9 +82,9 @@ WASTE_TYPES = ("secco", "umido", "carta", "plastica", "lattine", "vetro", "verde
 # Default sensati, separati per direzione:
 # - conferma fuori: tutti i tipi vanno esposti la sera prima, anche
 #   sacchetti e fasci;
-# - conferma rientro: solo contenitori da ritirare il giorno dopo.
+# - conferma ritiro: solo contenitori da ritirare il giorno dopo.
 # Carta (fascio/scatola), plastica/lattine (sacco) e verde
-# (fascio/sacco) di default non richiedono rientro. Entrambe le liste
+# (fascio/sacco) di default non richiedono ritiro. Entrambe le liste
 # sono modificabili da Configura -> Conferma bidone, anche svuotandole.
 DEFAULT_BIN_OUT_TYPES = list(WASTE_TYPES)
 DEFAULT_BIN_RETURN_TYPES = ["secco", "umido", "vetro"]

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from .calendar_change import build_calendar_change_notification
 from .confirmation import (
     STATUS_DA_CONFERMARE,
     bin_types_on,
@@ -209,7 +210,7 @@ async def async_send_bin_reminder(
     targets: list[str],
     reminder: dict[str, Any],
 ) -> bool:
-    """Invia il promemoria bidone non confermato (fuori/rientro).
+    """Invia il promemoria bidone non confermato (fuori/ritiro).
 
     True solo se inviato: il chiamante segna il flag di invio solo in
     quel caso, cosi' senza destinatari il promemoria resta pendente.
@@ -230,6 +231,57 @@ async def async_send_bin_reminder(
         )
     else:
         data = _action_data(
-            coordinator, reminder["data"], "rientro", "Segna rientrato"
+            coordinator, reminder["data"], "rientro", "Segna ritirato"
         )
     return await _async_send(hass, targets, title, message, data)
+
+
+async def async_send_calendar_change(
+    hass: HomeAssistant,
+    coordinator: SeritRifiutiCoordinator,
+    targets: list[str],
+    pending: dict[str, Any],
+) -> bool:
+    """Avvisa che il PDF ufficiale è cambiato, con le differenze.
+
+    Telefono: riepilogo con le prime date modificate, ai destinatari
+    già configurati (notifica serale e/o promemoria bidone), con tag
+    stabile così un eventuale reinvio sostituisce la notifica invece
+    di duplicarla. Home Assistant: notifica persistente con l'elenco
+    completo e il link al PDF, che resta finché l'utente la chiude.
+    True se almeno un canale ha accettato l'avviso.
+    """
+    changes = pending.get("changes") or []
+    if not changes:
+        return True
+    place = coordinator.device_name.removeprefix("Raccolta rifiuti ")
+    title, message, full_message = build_calendar_change_notification(
+        place, changes, pending.get("source_url")
+    )
+    delivered = False
+    if targets:
+        tag = (
+            f"serit_rifiuti_calendar_change_{coordinator.entry_id}_"
+            f"{pending.get('id') or 'change'}"
+        )
+        delivered = await _async_send(
+            hass, targets, title, message, {"tag": tag}
+        )
+    try:
+        from homeassistant.components import persistent_notification
+
+        persistent_notification.async_create(
+            hass,
+            full_message,
+            title=title,
+            notification_id=(
+                f"serit_rifiuti_calendar_change_{coordinator.entry_id}_"
+                f"{pending.get('id') or 'change'}"
+            ),
+        )
+        delivered = True
+    except Exception:  # noqa: BLE001 - il telefono può bastare
+        _LOGGER.exception(
+            "Notifica persistente cambiamenti calendario fallita"
+        )
+    return delivered
