@@ -44,6 +44,7 @@
         "menu_options": {
           "notify": "Evening notification (time and recipients)",
           "bidone": "Bin confirmation (out/retrieval reminders)",
+          "pannolini": "Diapers (optional reminder)",
           "calendario": "Calendar and zone"
         }
       },
@@ -86,11 +87,22 @@
           "bin_reminder_targets": "Recipients",
           "bin_reset_days": "Automatic reset after (days from collection)"
         }
+      },
+      "pannolini": {
+        "title": "👶 Diapers",
+        "description": "Extra reminder for the diaper bag, off by default. Choose which collections you can put it out with: rules differ by municipality, check the official calendar. No bring-in reminder: it is a bag.",
+        "data": {
+          "diapers_enabled": "Diaper reminder",
+          "diapers_types": "You can put them out with…",
+          "diapers_note": "Bag note (optional)",
+          "diapers_confirm_enabled": "Separate “out” confirmation"
+        }
       }
     },
     "error": {
       "notify_targets_required": "Choose at least one notification recipient, or disable the notification.",
-      "bin_targets_required": "Choose at least one recipient for the bin reminders, or disable them."
+      "bin_targets_required": "Choose at least one recipient for the bin reminders, or disable them.",
+      "diapers_types_required": "Choose at least one collection you can put diapers out with, or turn the reminder off."
     }
   },
   "issues": {
@@ -151,6 +163,26 @@
     "segna_bidone_ritirato": {
       "name": "Mark bin retrieved",
       "description": "Confirm the bin has been retrieved after collection.",
+      "fields": {
+        "entry_id": {
+          "name": "Configuration ID",
+          "description": "Only with multiple Waste Collection Calendar configurations."
+        }
+      }
+    },
+    "segna_pannolini_fuori": {
+      "name": "Mark diapers out",
+      "description": "Confirm the diaper bag has been put out for today/tomorrow collection.",
+      "fields": {
+        "entry_id": {
+          "name": "Configuration ID",
+          "description": "Only with multiple Waste Collection Calendar configurations."
+        }
+      }
+    },
+    "annulla_conferma_pannolini": {
+      "name": "Cancel diaper confirmation",
+      "description": "Cancel the diaper out confirmation.",
       "fields": {
         "entry_id": {
           "name": "Configuration ID",

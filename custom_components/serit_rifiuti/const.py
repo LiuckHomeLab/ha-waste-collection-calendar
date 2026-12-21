@@ -20,6 +20,10 @@ CONF_BIN_RESET_DAYS = "bin_reset_days"
 CONF_BIN_TYPES = "bin_types"  # legacy v<=1.4.3: stessa lista fuori/ritiro
 CONF_BIN_OUT_TYPES = "bin_out_types"
 CONF_BIN_RETURN_TYPES = "bin_return_types"
+CONF_DIAPERS_ENABLED = "diapers_enabled"
+CONF_DIAPERS_TYPES = "diapers_types"
+CONF_DIAPERS_NOTE = "diapers_note"
+CONF_DIAPERS_CONFIRM_ENABLED = "diapers_confirm_enabled"
 
 DEFAULT_NOTIFY_TIME = "20:00:00"
 # Promemoria bidone: disattivati e senza destinatari di default
@@ -50,6 +54,10 @@ ALL_OPTION_KEYS = (
     CONF_BIN_RESET_DAYS,
     CONF_BIN_OUT_TYPES,
     CONF_BIN_RETURN_TYPES,
+    CONF_DIAPERS_ENABLED,
+    CONF_DIAPERS_TYPES,
+    CONF_DIAPERS_NOTE,
+    CONF_DIAPERS_CONFIRM_ENABLED,
 )
 
 # Pagine con l'elenco dei calendari annuali: Gespa (nuova, dal
@@ -104,11 +112,19 @@ TYPE_ICONS = {
 NOTIFY_TITLE = "♻️ Raccolta differenziata"
 
 
-def build_notification(types: list[str]) -> tuple[str, str]:
+def build_notification(
+    types: list[str], diapers: bool = False, diapers_note: str = ""
+) -> tuple[str, str]:
     """Titolo e messaggio della notifica serale per la raccolta di domani."""
     if not types:
         return NOTIFY_TITLE, "Domani non è previsto alcun ritiro 🎉"
     elenco = " ".join(
         f"{TYPE_ICONS.get(t, '🗑️')} {t.capitalize()}" for t in types
     )
-    return NOTIFY_TITLE, f"Stasera porta fuori: {elenco}"
+    message = f"Stasera porta fuori: {elenco}"
+    if diapers:
+        message += "\n👶 Pannolini"
+        note = str(diapers_note or "").strip()
+        if note:
+            message += f" — {note}"
+    return NOTIFY_TITLE, message

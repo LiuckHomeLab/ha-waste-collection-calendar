@@ -39,6 +39,7 @@ schema settimanale approssimato.
 | `sensor.bidone_raccolta` | Conferma bidone: `da_confermare` / `fuori` / `rientrato` / `nessuna_raccolta`, con attributi data, tipi, azione richiesta e orari di conferma |
 | `binary_sensor.bidone_fuori` | Acceso quando il bidone della raccolta corrente è confermato fuori |
 | `button.bidone_segna_fuori` / `button.bidone_segna_rientrato` / `button.bidone_annulla_conferma` | Segnano il bidone fuori, ritirato, o annullano la conferma |
+| `button.pannolini_segna_fuori` / `button.pannolini_annulla_conferma` | Solo con opzione pannolini attiva: conferma separata del sacco pannolini (attributi `pannolini_*` su `sensor.bidone_raccolta`) |
 
 I tipi di rifiuto sono esposti in minuscolo: `secco`, `umido`, `carta`,
 `plastica` (plastica e lattine sono un'unica raccolta), `verde`, `vetro`.
@@ -146,6 +147,26 @@ salvate le nuove opzioni.
   (chip di stato e pulsanti *Segna fuori* / *Segna ritirato* /
   *Annulla*); i tre pulsanti restano comunque utilizzabili in una card
   entità standard o nelle automazioni.
+
+### 👶 Pannolini (opzionale)
+
+Da **Configura → Pannolini** (o dalla pagina Rifiuti di Habix Home
+Suite) si attiva un promemoria extra per il sacco dei pannolini.
+**Spento di default** e senza raccolte preselezionate: chi non ne ha
+bisogno non vede nulla, né in card né in notifica. Chi lo accende
+sceglie **con quali raccolte** può metterli fuori — le regole
+cambiano da comune a comune (a Mozzecane, per esempio, con secco
+oppure umido; altrove può servire un sacco dedicato in giorni
+diversi), quindi verifica sul calendario ufficiale. Si può aggiungere
+una **nota sul sacco** facoltativa, mostrata in card e notifica.
+
+Nei giorni ammessi i pannolini compaiono nella notifica serale, nel
+promemoria «non confermato» (solo se non confermati), come riga
+dedicata nella card e con 👶 nella modale delle prossime raccolte.
+La **conferma «fuori» è separata dai bidoni** (disattivabile): puoi
+segnare fuori i bidoni e non i pannolini, o viceversa, da card,
+notifica, pulsanti o servizi `serit_rifiuti.segna_pannolini_fuori` /
+`annulla_conferma_pannolini`. Nessun promemoria di ritiro: è un sacco.
 
 ### Avviso cambiamenti del PDF ufficiale
 

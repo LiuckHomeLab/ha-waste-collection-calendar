@@ -25,10 +25,17 @@ from .confirmation import (
     DEFAULT_RESET_DAYS,
     Records,
     apply_cancel,
+    apply_diapers_cancel,
+    apply_diapers_out,
+    apply_diapers_out_on_date,
     apply_in,
     apply_in_on_date,
     apply_out,
     apply_out_on_date,
+    diapers_allowed_on,
+    diapers_state,
+    diapers_status_of,
+    DIAPERS_DA_CONFERMARE,
     expire_records,
     mark_reminder_sent,
     normalize_bin_types,
@@ -68,6 +75,10 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         bin_out_types: list[str] | None = None,
         bin_return_types: list[str] | None = None,
         calendar_change_alerts: bool = True,
+        diapers_enabled: bool = False,
+        diapers_types: list[str] | None = None,
+        diapers_note: str = "",
+        diapers_confirm_enabled: bool = True,
     ) -> None:
         super().__init__(
             hass,
@@ -96,6 +107,11 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.bin_return_types = normalize_bin_types(
             bin_return_types, DEFAULT_BIN_RETURN_TYPES
         )
+        # Pannolini: spenti di default, nessuna raccolta preselezionata.
+        self.diapers_enabled = bool(diapers_enabled)
+        self.diapers_types = normalize_bin_types(diapers_types, [])
+        self.diapers_note = str(diapers_note or "").strip()
+        self.diapers_confirm_enabled = bool(diapers_confirm_enabled)
         self._bin_store: Store = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.bidone.{store_key}"
         )
@@ -448,13 +464,39 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def bin_state(self) -> dict[str, Any]:
         """Stato corrente del bidone (vedi confirmation.relevant_state)."""
-        return relevant_state(
+        state = relevant_state(
             self.bin_records,
             self._bin_collections(),
             dt_util.now().date(),
             self.bin_reset_days,
             out_types=self.bin_out_types,
             return_types=self.bin_return_types,
+        )
+        state["pannolini"] = self.diapers_state()
+        return state
+
+    def diapers_state(self) -> dict[str, Any]:
+        return diapers_state(
+            self.bin_records,
+            self._bin_collections(),
+            dt_util.now().date(),
+            enabled=self.diapers_enabled,
+            diapers_types=self.diapers_types,
+            confirm_enabled=self.diapers_confirm_enabled,
+            note=self.diapers_note,
+        )
+
+    def diapers_allowed(self, date: datetime.date) -> bool:
+        return self.diapers_enabled and diapers_allowed_on(
+            self._bin_collections(), date, self.diapers_types
+        )
+
+    def diapers_pending(self, date: datetime.date) -> bool:
+        return bool(
+            self.diapers_confirm_enabled
+            and self.diapers_allowed(date)
+            and diapers_status_of(self.bin_records, date)
+            == DIAPERS_DA_CONFERMARE
         )
 
     async def _async_save_bin_records(self) -> None:
@@ -484,14 +526,32 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 out_types=self.bin_out_types,
                 return_types=self.bin_return_types,
             )
+        elif action == "pannolini_fuori":
+            if not (self.diapers_enabled and self.diapers_confirm_enabled):
+                return None
+            records, date = apply_diapers_out(
+                self.bin_records, collections, today, now_iso,
+                diapers_types=self.diapers_types,
+            )
+        elif action == "pannolini_annulla":
+            if not (self.diapers_enabled and self.diapers_confirm_enabled):
+                return None
+            records, date = apply_diapers_cancel(
+                self.bin_records, collections, today,
+                diapers_types=self.diapers_types,
+            )
         else:
             raise ValueError(f"Azione bidone sconosciuta: {action}")
         if date is not None:
             self.bin_records = records
             await self._async_save_bin_records()
             self.async_update_listeners()
-            if action in ("fuori", "rientrato") and self.notification_clear_callback:
-                direction = "fuori" if action == "fuori" else "rientro"
+            if action in ("fuori", "rientrato", "pannolini_fuori") and self.notification_clear_callback:
+                direction = {
+                    "fuori": "fuori",
+                    "rientrato": "rientro",
+                    "pannolini_fuori": "pannolini",
+                }[action]
                 await self.notification_clear_callback(direction, date)
         return date
 
@@ -514,6 +574,13 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.bin_reset_days,
                 out_types=self.bin_out_types,
                 return_types=self.bin_return_types,
+            )
+        elif direction == "pannolini":
+            if not (self.diapers_enabled and self.diapers_confirm_enabled):
+                return None
+            records, confirmed = apply_diapers_out_on_date(
+                self.bin_records, collections, date, today, now_iso,
+                diapers_types=self.diapers_types,
             )
         else:
             return None
@@ -559,12 +626,21 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             reset_days=self.bin_reset_days,
             out_types=self.bin_out_types,
             return_types=self.bin_return_types,
+            diapers_enabled=self.diapers_enabled,
+            diapers_types=self.diapers_types,
+            diapers_confirm_enabled=self.diapers_confirm_enabled,
         )
 
     async def async_mark_bin_reminder_sent(
-        self, tipo: str, date: datetime.date
+        self,
+        tipo: str,
+        date: datetime.date,
+        *,
+        rifiuti: list[str] | None = None,
+        pannolini: bool = False,
     ) -> None:
         self.bin_records = mark_reminder_sent(
-            self.bin_records, tipo, date, dt_util.now().date()
+            self.bin_records, tipo, date, dt_util.now().date(),
+            rifiuti=rifiuti, pannolini=pannolini,
         )
         await self._async_save_bin_records()

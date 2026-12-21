@@ -29,6 +29,10 @@ from .const import (
     CONF_BIN_RETURN_REMINDER_TIME,
     CONF_CALENDARIO,
     CONF_COMUNE,
+    CONF_DIAPERS_CONFIRM_ENABLED,
+    CONF_DIAPERS_ENABLED,
+    CONF_DIAPERS_NOTE,
+    CONF_DIAPERS_TYPES,
     CONF_NOTIFY_ENABLED,
     CONF_NOTIFY_TARGETS,
     CONF_NOTIFY_TIME,
@@ -119,6 +123,10 @@ def _option_defaults() -> dict[str, Any]:
         CONF_BIN_RESET_DAYS: DEFAULT_BIN_RESET_DAYS,
         CONF_BIN_OUT_TYPES: list(DEFAULT_BIN_OUT_TYPES),
         CONF_BIN_RETURN_TYPES: list(DEFAULT_BIN_RETURN_TYPES),
+        CONF_DIAPERS_ENABLED: False,
+        CONF_DIAPERS_TYPES: [],
+        CONF_DIAPERS_NOTE: "",
+        CONF_DIAPERS_CONFIRM_ENABLED: True,
     }
 
 
@@ -202,6 +210,38 @@ def _bin_error(user_input: dict[str, Any]) -> str | None:
         or user_input.get(CONF_BIN_RETURN_REMINDER_ENABLED)
     ) and not user_input.get(CONF_BIN_REMINDER_TARGETS):
         return "bin_targets_required"
+    return None
+
+
+def _diapers_schema(
+    enabled: bool = False,
+    types: list[str] | None = None,
+    note: str = "",
+    confirm_enabled: bool = True,
+) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(CONF_DIAPERS_ENABLED, default=enabled): (
+                selector.BooleanSelector()
+            ),
+            vol.Optional(
+                CONF_DIAPERS_TYPES, default=list(types or [])
+            ): _types_selector(),
+            vol.Optional(CONF_DIAPERS_NOTE, default=note or ""): (
+                selector.TextSelector()
+            ),
+            vol.Required(
+                CONF_DIAPERS_CONFIRM_ENABLED, default=confirm_enabled
+            ): selector.BooleanSelector(),
+        }
+    )
+
+
+def _diapers_error(user_input: dict[str, Any]) -> str | None:
+    if user_input.get(CONF_DIAPERS_ENABLED) and not user_input.get(
+        CONF_DIAPERS_TYPES
+    ):
+        return "diapers_types_required"
     return None
 
 
@@ -382,6 +422,22 @@ class _SeritFlowMixin:
             ],
         }
 
+    def _diapers_data(self, user_input: dict[str, Any]) -> dict[str, Any]:
+        return {
+            CONF_DIAPERS_ENABLED: bool(user_input[CONF_DIAPERS_ENABLED]),
+            CONF_DIAPERS_TYPES: [
+                t
+                for t in user_input.get(CONF_DIAPERS_TYPES, [])
+                if t in WASTE_TYPES
+            ],
+            CONF_DIAPERS_NOTE: str(
+                user_input.get(CONF_DIAPERS_NOTE) or ""
+            ).strip(),
+            CONF_DIAPERS_CONFIRM_ENABLED: bool(
+                user_input[CONF_DIAPERS_CONFIRM_ENABLED]
+            ),
+        }
+
     def _title(self) -> str:
         zona = self._data.get(CONF_ZONA, ZONA_UNICA)
         if zona == ZONA_UNICA:
@@ -474,7 +530,7 @@ class SeritRifiutiOptionsFlow(_SeritFlowMixin, config_entries.OptionsFlow):
         # Menu: l'orario promemoria si cambia da solo, senza riscaricare
         # il PDF; calendario/zona restano un percorso separato.
         return self.async_show_menu(
-            step_id="init", menu_options=["notify", "bidone", "calendario"]
+            step_id="init", menu_options=["notify", "bidone", "pannolini", "calendario"]
         )
 
     def _merged(self, section: dict[str, Any]) -> dict[str, Any]:
@@ -615,6 +671,45 @@ class SeritRifiutiOptionsFlow(_SeritFlowMixin, config_entries.OptionsFlow):
                             CONF_BIN_TYPES, list(DEFAULT_BIN_RETURN_TYPES)
                         ),
                     ),
+                ),
+            ),
+            errors=errors,
+        )
+
+
+    async def async_step_pannolini(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            error = _diapers_error(user_input)
+            if error is None:
+                return self.async_create_entry(
+                    title="", data=self._merged(self._diapers_data(user_input))
+                )
+            errors["base"] = error
+        return self.async_show_form(
+            step_id="pannolini",
+            data_schema=_diapers_schema(
+                form_value(
+                    user_input,
+                    CONF_DIAPERS_ENABLED,
+                    self._current(CONF_DIAPERS_ENABLED, False),
+                ),
+                form_value(
+                    user_input,
+                    CONF_DIAPERS_TYPES,
+                    self._current(CONF_DIAPERS_TYPES, []),
+                ),
+                form_value(
+                    user_input,
+                    CONF_DIAPERS_NOTE,
+                    self._current(CONF_DIAPERS_NOTE, ""),
+                ),
+                form_value(
+                    user_input,
+                    CONF_DIAPERS_CONFIRM_ENABLED,
+                    self._current(CONF_DIAPERS_CONFIRM_ENABLED, True),
                 ),
             ),
             errors=errors,

@@ -25,8 +25,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: SeritRifiutiCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(
-        [
+    entities = [
             InviaNotificaButton(coordinator, entry),
             BidoneButton(
                 coordinator, entry, "fuori",
@@ -43,8 +42,23 @@ async def async_setup_entry(
                 "Bidone annulla conferma", "bidone_annulla_conferma",
                 "mdi:undo-variant",
             ),
+    ]
+    # Pulsanti pannolini solo se l'opzione e' attiva con conferma:
+    # chi non la usa non vede entita' in piu'.
+    if coordinator.diapers_enabled and coordinator.diapers_confirm_enabled:
+        entities += [
+            BidoneButton(
+                coordinator, entry, "pannolini_fuori",
+                "Pannolini segna fuori", "pannolini_segna_fuori",
+                "mdi:baby-face-outline",
+            ),
+            BidoneButton(
+                coordinator, entry, "pannolini_annulla",
+                "Pannolini annulla conferma", "pannolini_annulla_conferma",
+                "mdi:undo-variant",
+            ),
         ]
-    )
+    async_add_entities(entities)
 
 
 class InviaNotificaButton(

@@ -5,6 +5,9 @@
 // duplicazione dei tipi, render approvato il 20/12/2026).
 // Pressione lunga sulla card: modale con le prossime raccolte
 // (render approvato il 20/12/2026).
+// Riga pannolini opzionale (render approvato il 21/12/2026): visibile
+// solo se l'opzione e' attiva e domani passa una raccolta ammessa,
+// con conferma separata dai bidoni; 👶 anche nella modale.
 //
 // Configurazione:
 //   type: custom:waste-collection-calendar-card
@@ -30,7 +33,7 @@
 // serit_rifiuti.segna_bidone_fuori / segna_bidone_ritirato /
 // annulla_conferma_bidone.
 
-const CARD_VERSION = "1.6.0";
+const CARD_VERSION = "1.7.0";
 
 const ICONE = {
   plastica: "🧴",
@@ -60,6 +63,22 @@ const AZIONI_BIDONE = {
     defaultId: "button.bidone_segna_rientrato",
     suffix: "_bidone_segna_rientrato",
     service: "segna_bidone_ritirato",
+  },
+  pannolini_fuori: {
+    label: "Segna fuori",
+    classe: "pannolini",
+    configKey: "button_pannolini_fuori",
+    defaultId: "button.pannolini_segna_fuori",
+    suffix: "_pannolini_segna_fuori",
+    service: "segna_pannolini_fuori",
+  },
+  pannolini_annulla: {
+    label: "✓ Fuori",
+    classe: "pannolini done",
+    configKey: "button_pannolini_annulla",
+    defaultId: "button.pannolini_annulla_conferma",
+    suffix: "_pannolini_annulla_conferma",
+    service: "annulla_conferma_pannolini",
   },
   annulla: {
     label: "Annulla",
@@ -354,7 +373,7 @@ class WasteCollectionCalendarCard extends HTMLElement {
         )}</span></div>
         <div class="info">
           <div class="when">${escapeHtml(quandoSera)} · raccolta ${escapeHtml(dataLunga(raccolta.data))}</div>
-          <div class="types">${escapeHtml(elencoTipi(raccolta.rifiuti || []))}</div>
+          <div class="types">${escapeHtml(elencoTipi(raccolta.rifiuti || []))}${raccolta.pannolini ? "  👶 Pannolini" : ""}</div>
           <span class="state ${classeStato}">${escapeHtml(stato)}</span>
         </div>
       </div>`;
@@ -519,6 +538,29 @@ class WasteCollectionCalendarCard extends HTMLElement {
           : "Fuori confermato"
       }</span>`;
     }
+    // Riga pannolini: solo domani con raccolta ammessa (attributi del
+    // sensore bidone). Conferma separata; senza conferma solo la riga.
+    let pannoliniHtml = "";
+    const bAttrs = (bidoneObj && bidoneObj.attributes) || {};
+    if (bAttrs.pannolini_attivi && bAttrs.pannolini_domani) {
+      const raccolte = bAttrs.pannolini_raccolte || [];
+      const con = raccolte.length
+        ? `Con ${raccolte.map((t) => t).join(" o ")}`
+        : "Domani";
+      const nota = bAttrs.pannolini_nota
+        ? ` · ${bAttrs.pannolini_nota.charAt(0).toLowerCase() + bAttrs.pannolini_nota.slice(1)}`
+        : "";
+      const fuori = bAttrs.pannolini_stato === "fuori";
+      const pulsante = bAttrs.pannolini_conferma
+        ? `<button type="button" class="pbtn${fuori ? " done" : ""}" data-azione="${fuori ? "pannolini_annulla" : "pannolini_fuori"}">${fuori ? "✓ Fuori" : "Segna fuori"}</button>`
+        : "";
+      pannoliniHtml = `<div class="pan${fuori ? " done" : ""}"><div class="prow">
+        <div class="picon">👶</div>
+        <div class="ptexts"><div class="ptitle">Pannolini</div>
+        <div class="psub">${escapeHtml(con + nota)}</div></div>
+        ${pulsante}</div></div>`;
+      if (pulsante) azioni = [...azioni, fuori ? "pannolini_annulla" : "pannolini_fuori"];
+    }
     this._hasActions = azioni.length > 0;
 
     let sub = "";
@@ -535,8 +577,9 @@ class WasteCollectionCalendarCard extends HTMLElement {
             sub ? `<span>${escapeHtml(sub)}</span>` : ""
           }</div>`
         : "";
-    const azioniHtml = azioni.length
-      ? `<div class="actions">${azioni
+    const azioniBidone = azioni.filter((a) => !a.startsWith("pannolini_"));
+    const azioniHtml = azioniBidone.length
+      ? `<div class="actions">${azioniBidone
           .map(
             (a) =>
               `<button type="button" class="${AZIONI_BIDONE[a].classe}" data-azione="${a}">${AZIONI_BIDONE[a].label}</button>`
@@ -605,6 +648,27 @@ class WasteCollectionCalendarCard extends HTMLElement {
           color: var(--primary-text-color);
         }
         .actions button:disabled { opacity: 0.55; cursor: default; }
+        .pan {
+          margin-top: 12px; background: var(--secondary-background-color, #232a33);
+          border: 1px solid var(--divider-color, #39434f);
+          border-radius: 18px; padding: 12px 14px;
+        }
+        .prow { display: flex; align-items: center; gap: 12px; }
+        .picon {
+          width: 40px; height: 40px; border-radius: 12px; flex: 0 0 auto;
+          background: rgba(245, 179, 1, 0.18); display: grid;
+          place-items: center; font-size: 22px;
+        }
+        .ptexts { min-width: 0; flex: 1; }
+        .ptitle { font-weight: 700; font-size: 15px; color: var(--primary-text-color); }
+        .psub { color: var(--secondary-text-color); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+        .pbtn {
+          margin-left: auto; border: 0; border-radius: 12px; padding: 10px 14px;
+          background: #f5b301; color: #111; font: inherit; font-weight: 700;
+          cursor: pointer; flex: 0 0 auto;
+        }
+        .pbtn.done { background: rgba(76,175,80,.22); color: var(--success-color, #81c784); }
+        .pbtn:disabled { opacity: 0.55; cursor: default; }
         .scrim {
           position: fixed; inset: 0; z-index: 999; background: rgba(0,0,0,.68);
           display: flex; align-items: flex-end; justify-content: center;
@@ -678,6 +742,7 @@ class WasteCollectionCalendarCard extends HTMLElement {
           </div>
         </div>
         ${azioniHtml}
+        ${pannoliniHtml}
       </ha-card>
       ${this._modalHtml(nextObj, bidoneObj, statoBidone, oggi, oggiIso)}
     `;
@@ -685,7 +750,7 @@ class WasteCollectionCalendarCard extends HTMLElement {
       this._lastRender = html;
       this.shadowRoot.innerHTML = html;
       const pulsanti = [
-        ...this.shadowRoot.querySelectorAll(".actions button"),
+        ...this.shadowRoot.querySelectorAll(".actions button, .pbtn"),
       ];
       pulsanti.forEach((b) =>
         b.addEventListener("click", () =>

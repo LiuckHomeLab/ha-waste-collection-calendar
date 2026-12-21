@@ -358,3 +358,111 @@ def test_notification_action_is_date_specific():
         NOW,
     )
     assert date is None
+
+
+def test_diapers_optional_separate_confirmation():
+    from confirmation import (
+        apply_diapers_cancel,
+        apply_diapers_out,
+        apply_diapers_out_on_date,
+        diapers_state,
+        parse_notification_action,
+        notification_action,
+    )
+
+    collections = {
+        dt.date(2026, 12, 23): ["secco", "umido"],
+        dt.date(2026, 12, 24): ["plastica"],
+        dt.date(2026, 12, 28): ["umido", "carta"],
+    }
+    today = dt.date(2026, 12, 22)
+    # Spento di default: nessuna traccia.
+    state = diapers_state({}, collections, today)
+    assert state["attivi"] is False and state["domani"] is False
+    assert state["stato"] == "nessuna_raccolta"
+    # Acceso con secco+umido: domani ammesso.
+    state = diapers_state(
+        {}, collections, today, enabled=True,
+        diapers_types=["secco", "umido"], note="Sacco dedicato",
+    )
+    assert state["domani"] is True and state["stato"] == "da_confermare"
+    assert state["data"] == dt.date(2026, 12, 23)
+    # Giorno non ammesso (plastica): niente.
+    state = diapers_state(
+        {}, collections, dt.date(2026, 12, 23), enabled=True,
+        diapers_types=["secco", "umido"],
+    )
+    assert state["domani"] is False
+    # Conferma separata: non tocca lo stato bidone.
+    records, date = apply_diapers_out(
+        {}, collections, today, NOW, diapers_types=["secco", "umido"]
+    )
+    assert date == dt.date(2026, 12, 23)
+    assert records["2026-12-23"]["pannolini_stato"] == "fuori"
+    assert "stato" not in records["2026-12-23"]
+    # Idempotente e annullabile.
+    records2, _ = apply_diapers_out(
+        records, collections, today, "2026-12-22T21:00:00+01:00",
+        diapers_types=["secco", "umido"],
+    )
+    assert records2["2026-12-23"]["pannolini_fuori_il"] == NOW
+    records3, date3 = apply_diapers_cancel(
+        records, collections, today, diapers_types=["secco", "umido"]
+    )
+    assert date3 == dt.date(2026, 12, 23) and records3 == {}
+    # Azione notifica datata: vecchia non conferma la successiva.
+    action = notification_action("e1", dt.date(2026, 12, 23), "pannolini")
+    assert parse_notification_action(action) == (
+        "e1", "pannolini", dt.date(2026, 12, 23))
+    records4, date4 = apply_diapers_out_on_date(
+        {}, collections, dt.date(2026, 12, 23), dt.date(2026, 12, 25),
+        NOW, diapers_types=["secco", "umido"],
+    )
+    assert date4 is None and records4 == {}
+    # Reset: il giorno dopo lo stato pannolini sparisce anche se il
+    # record bidone resta in grazia per il ritiro.
+    mixed = {"2026-12-23": {"stato": "fuori",
+                             "pannolini_stato": "fuori",
+                             "pannolini_fuori_il": NOW}}
+    expired, changed = expire_records(
+        mixed, dt.date(2026, 12, 24), 2,
+        collections=collections, return_types=["umido"],
+    )
+    assert changed and expired == {"2026-12-23": {"stato": "fuori"}}
+
+
+def test_diapers_reminder_even_if_bins_out():
+    collections = {dt.date(2026, 12, 23): ["secco", "umido"]}
+    evening = dt.datetime(2026, 12, 22, 21, 45)
+    kwargs = dict(
+        out_enabled=True, out_time=dt.time(21, 30),
+        in_enabled=False, in_time=dt.time(19, 0),
+        diapers_enabled=True, diapers_types=["secco", "umido"],
+    )
+    due = reminders_due({}, collections, evening, **kwargs)
+    assert [(d["rifiuti"], d["pannolini"]) for d in due] == [
+        (["secco", "umido"], True)]
+    # Bidoni gia' fuori: promemoria solo pannolini.
+    records, _ = apply_out({}, collections, dt.date(2026, 12, 22), NOW)
+    due = reminders_due(records, collections, evening, **kwargs)
+    assert [(d["rifiuti"], d["pannolini"]) for d in due] == [([], True)]
+    # Segnato inviato: non si ripete, e non brucia il flag bidoni.
+    sent = mark_reminder_sent(
+        records, "fuori", dt.date(2026, 12, 23), dt.date(2026, 12, 22),
+        rifiuti=[], pannolini=True,
+    )
+    assert "promemoria_fuori_inviato_il" not in sent["2026-12-23"]
+    assert reminders_due(sent, collections, evening, **kwargs) == []
+    # Conferma separata disattivata: nessun promemoria pannolini.
+    due = reminders_due(
+        records, collections, evening,
+        **{**kwargs, "diapers_confirm_enabled": False},
+    )
+    assert due == []
+    # Messaggio con nota.
+    title, message = build_bin_reminder(
+        "fuori", dt.date(2026, 12, 23), [], "Mozzecane Zona A",
+        dt.date(2026, 12, 22), pannolini=True,
+        pannolini_nota="Sacco dedicato accanto al bidone",
+    )
+    assert "👶 Pannolini — Sacco dedicato" in message

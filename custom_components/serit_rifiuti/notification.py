@@ -158,17 +158,30 @@ def _action_data(
     date: datetime.date,
     direction: str,
     title: str,
+    *,
+    pannolini: bool = False,
 ) -> dict[str, Any]:
+    actions = []
+    if title:
+        actions.append({
+            "action": notification_action(
+                coordinator.entry_id, date, direction
+            ),
+            "title": title,
+        })
+    if pannolini:
+        actions.append({
+            "action": notification_action(
+                coordinator.entry_id, date, "pannolini"
+            ),
+            "title": "👶 Pannolini fuori",
+        })
+    # Tag stabile della direzione principale; solo-pannolini usa il
+    # suo tag, cosi' la conferma cancella la notifica giusta.
+    tag_direction = direction if title else "pannolini"
     return {
-        "tag": notification_tag(coordinator.entry_id, date, direction),
-        "actions": [
-            {
-                "action": notification_action(
-                    coordinator.entry_id, date, direction
-                ),
-                "title": title,
-            }
-        ],
+        "tag": notification_tag(coordinator.entry_id, date, tag_direction),
+        "actions": actions,
     }
 
 
@@ -193,14 +206,26 @@ async def async_send_notification(
     if not types and not when_empty and not force:
         _LOGGER.debug("Notifica rifiuti: domani nessun ritiro, salto")
         return False
-    title, message = build_notification(types)
-    data = None
-    if (
+    diapers = coordinator.diapers_allowed(tomorrow) and (
+        not coordinator.diapers_confirm_enabled
+        or coordinator.diapers_pending(tomorrow)
+    )
+    title, message = build_notification(
+        types, diapers=diapers, diapers_note=coordinator.diapers_note
+    )
+    bin_pending = bool(
         types
         and bin_types_on({tomorrow: types}, tomorrow, coordinator.bin_out_types)
         and status_of(coordinator.bin_records, tomorrow) == STATUS_DA_CONFERMARE
-    ):
-        data = _action_data(coordinator, tomorrow, "fuori", "Segna fuori")
+    )
+    diapers_action = bool(diapers and coordinator.diapers_confirm_enabled)
+    data = None
+    if bin_pending or diapers_action:
+        data = _action_data(
+            coordinator, tomorrow, "fuori",
+            "Segna fuori" if bin_pending else "",
+            pannolini=diapers_action,
+        )
     return await _async_send(hass, targets, title, message, data)
 
 
@@ -218,22 +243,42 @@ async def async_send_bin_reminder(
     notifica serale, sostituendola invece di accumularne una seconda.
     """
     place = coordinator.device_name.removeprefix("Raccolta rifiuti ")
+    pannolini = bool(reminder.get("pannolini"))
     title, message = build_bin_reminder(
         reminder["tipo"],
         reminder["data"],
         reminder["rifiuti"],
         place,
         dt_util.now().date(),
+        pannolini=pannolini,
+        pannolini_nota=coordinator.diapers_note,
     )
     if reminder["tipo"] == "fuori":
         data = _action_data(
-            coordinator, reminder["data"], "fuori", "Segna fuori"
+            coordinator, reminder["data"], "fuori",
+            "Segna fuori" if reminder["rifiuti"] else "",
+            pannolini=pannolini,
         )
     else:
         data = _action_data(
             coordinator, reminder["data"], "rientro", "Segna ritirato"
         )
     return await _async_send(hass, targets, title, message, data)
+
+
+async def async_send_diapers_only(
+    hass: HomeAssistant,
+    coordinator: SeritRifiutiCoordinator,
+    targets: list[str],
+    date: datetime.date,
+) -> bool:
+    """Notifica residua solo-pannolini dopo la conferma dei bidoni."""
+    if not targets or not coordinator.diapers_pending(date):
+        return False
+    return await async_send_bin_reminder(
+        hass, coordinator, targets,
+        {"tipo": "fuori", "data": date, "rifiuti": [], "pannolini": True},
+    )
 
 
 async def async_send_calendar_change(

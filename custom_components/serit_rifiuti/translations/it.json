@@ -44,6 +44,7 @@
         "menu_options": {
           "notify": "Notifica serale (orario e destinatari)",
           "bidone": "Conferma bidone (promemoria fuori/ritiro)",
+          "pannolini": "Pannolini (promemoria opzionale)",
           "calendario": "Calendario e zona"
         }
       },
@@ -86,11 +87,22 @@
           "bin_reminder_targets": "Destinatari",
           "bin_reset_days": "Reset automatico dopo (giorni dal ritiro)"
         }
+      },
+      "pannolini": {
+        "title": "👶 Pannolini",
+        "description": "Promemoria extra per il sacco dei pannolini, spento di default. Scegli con quali raccolte puoi metterli fuori: le regole cambiano da comune a comune, verifica sul calendario ufficiale (a Mozzecane, per esempio, con secco oppure umido). Nessun promemoria di ritiro: è un sacco.",
+        "data": {
+          "diapers_enabled": "Promemoria pannolini",
+          "diapers_types": "Puoi metterli fuori con…",
+          "diapers_note": "Nota sul sacco (facoltativa)",
+          "diapers_confirm_enabled": "Conferma «fuori» separata"
+        }
       }
     },
     "error": {
       "notify_targets_required": "Scegli almeno un destinatario per la notifica, oppure disattivala.",
-      "bin_targets_required": "Scegli almeno un destinatario per i promemoria bidone, oppure disattivali."
+      "bin_targets_required": "Scegli almeno un destinatario per i promemoria bidone, oppure disattivali.",
+      "diapers_types_required": "Scegli almeno una raccolta con cui puoi mettere fuori i pannolini, oppure disattiva il promemoria."
     }
   },
   "issues": {
@@ -151,6 +163,26 @@
     "segna_bidone_ritirato": {
       "name": "Segna bidone ritirato",
       "description": "Conferma che il bidone è stato ritirato dopo la raccolta.",
+      "fields": {
+        "entry_id": {
+          "name": "ID configurazione",
+          "description": "Solo con più configurazioni Waste Collection Calendar."
+        }
+      }
+    },
+    "segna_pannolini_fuori": {
+      "name": "Segna pannolini fuori",
+      "description": "Conferma che il sacco dei pannolini è stato portato fuori per la raccolta di oggi/domani.",
+      "fields": {
+        "entry_id": {
+          "name": "ID configurazione",
+          "description": "Solo con più configurazioni Waste Collection Calendar."
+        }
+      }
+    },
+    "annulla_conferma_pannolini": {
+      "name": "Annulla conferma pannolini",
+      "description": "Annulla la conferma fuori dei pannolini.",
       "fields": {
         "entry_id": {
           "name": "ID configurazione",

@@ -29,6 +29,10 @@ from .const import (
     CONF_BIN_RETURN_REMINDER_TIME,
     CONF_CALENDARIO,
     CONF_COMUNE,
+    CONF_DIAPERS_CONFIRM_ENABLED,
+    CONF_DIAPERS_ENABLED,
+    CONF_DIAPERS_NOTE,
+    CONF_DIAPERS_TYPES,
     CONF_NOTIFY_ENABLED,
     CONF_NOTIFY_TARGETS,
     CONF_NOTIFY_TIME,
@@ -48,11 +52,18 @@ from .const import (
 )
 from .coordinator import SeritRifiutiCoordinator
 from .events import effective_option, parse_notify_time
-from .confirmation import notification_tag, parse_notification_action
+from .confirmation import (
+    STATUS_DA_CONFERMARE,
+    bin_types_on,
+    notification_tag,
+    parse_notification_action,
+    status_of,
+)
 from .notification import (
     async_clear_notification,
     async_send_bin_reminder,
     async_send_calendar_change,
+    async_send_diapers_only,
     async_send_notification,
 )
 from .services import async_register_services
@@ -68,7 +79,7 @@ PLATFORMS = [
 ]
 
 CARD_URL = "/serit_rifiuti/serit-rifiuti-card.js"
-CARD_VERSION = "1.6.0"
+CARD_VERSION = "1.7.0"
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -145,6 +156,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _entry_option(entry, CONF_BIN_TYPES, DEFAULT_BIN_RETURN_TYPES),
         ),
         calendar_change_alerts=calendar_change_alerts,
+        diapers_enabled=bool(
+            _entry_option(entry, CONF_DIAPERS_ENABLED, False)
+        ),
+        diapers_types=_entry_option(entry, CONF_DIAPERS_TYPES, []),
+        diapers_note=_entry_option(entry, CONF_DIAPERS_NOTE, "") or "",
+        diapers_confirm_enabled=bool(
+            _entry_option(entry, CONF_DIAPERS_CONFIRM_ENABLED, True)
+        ),
     )
 
     async def _async_clear_bin_notification(
@@ -155,6 +174,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             notification_targets,
             notification_tag(entry.entry_id, date, direction),
         )
+        # Notifica unica bidoni+pannolini: confermata una parte, se
+        # l'altra e' ancora pendente la rimandiamo aggiornata con la
+        # sola azione residua (stesso tag, sostituisce la precedente).
+        today = dt_util.now().date()
+        if date not in (today, today + datetime.timedelta(days=1)):
+            return
+        if direction == "fuori" and coordinator.diapers_pending(date):
+            await async_send_diapers_only(
+                hass, coordinator, notification_targets, date
+            )
+        elif direction == "pannolini":
+            types = bin_types_on(
+                {date: coordinator.collections_on(date)},
+                date,
+                coordinator.bin_out_types,
+            )
+            if types and status_of(
+                coordinator.bin_records, date
+            ) == STATUS_DA_CONFERMARE:
+                await async_send_bin_reminder(
+                    hass, coordinator, notification_targets,
+                    {"tipo": "fuori", "data": date,
+                     "rifiuti": types, "pannolini": False},
+                )
 
     coordinator.notification_clear_callback = _async_clear_bin_notification
 
@@ -258,7 +301,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 hass, coordinator, bin_targets, reminder
             ):
                 await coordinator.async_mark_bin_reminder_sent(
-                    reminder["tipo"], reminder["data"]
+                    reminder["tipo"], reminder["data"],
+                    rifiuti=reminder.get("rifiuti"),
+                    pannolini=bool(reminder.get("pannolini")),
                 )
 
     entry.async_on_unload(

@@ -88,10 +88,12 @@ def async_register_services(hass: HomeAssistant) -> None:
             if date is None:
                 raise ServiceValidationError(error_message)
             state = coordinator.bin_state()
+            pannolini = state.get("pannolini") or {}
             return {
                 "data_raccolta": date.isoformat(),
                 "stato_bidone": state["stato"],
                 "azione_richiesta": state["azione"],
+                "stato_pannolini": pannolini.get("stato"),
             }
 
         return handler
@@ -125,6 +127,26 @@ def async_register_services(hass: HomeAssistant) -> None:
             schema=_BIN_SCHEMA,
             supports_response=SupportsResponse.OPTIONAL,
         )
+    hass.services.async_register(
+        DOMAIN,
+        "segna_pannolini_fuori",
+        _bin_service(
+            "pannolini_fuori",
+            "Pannolini non attivi o nessuna raccolta ammessa oggi/domani",
+        ),
+        schema=_BIN_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "annulla_conferma_pannolini",
+        _bin_service(
+            "pannolini_annulla",
+            "Nessuna conferma pannolini da annullare",
+        ),
+        schema=_BIN_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     hass.services.async_register(
         DOMAIN,
         "annulla_conferma_bidone",

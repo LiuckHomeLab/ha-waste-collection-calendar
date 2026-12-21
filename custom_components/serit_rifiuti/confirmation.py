@@ -76,7 +76,7 @@ def parse_notification_action(value: Any) -> tuple[str, str, datetime.date] | No
     if len(parts) != 4 or parts[0] != NOTIFICATION_ACTION_PREFIX:
         return None
     entry_id, direction, raw_date = parts[1], parts[2], parts[3]
-    if not entry_id or direction not in ("fuori", "rientro"):
+    if not entry_id or direction not in ("fuori", "rientro", "pannolini"):
         return None
     try:
         date = datetime.date.fromisoformat(raw_date)
@@ -113,6 +113,153 @@ def bin_types_on(
 
 def _has_bin(collections: Collections, date: datetime.date, bin_types: Any) -> bool:
     return bool(bin_types_on(collections, date, bin_types))
+
+
+# -- pannolini (opzionali, spenti di default) -------------------------
+# Il sacco pannolini si conferisce insieme a una raccolta ammessa
+# scelta dall'utente (le regole cambiano da comune a comune: nessuna
+# raccolta preselezionata nel codice). Conferma separata dai bidoni,
+# nessun ritiro da confermare. Lo stato vive nello stesso record per
+# data (chiavi pannolini_*) cosi' store e reset restano unici.
+
+DIAPERS_DA_CONFERMARE = "da_confermare"
+DIAPERS_FUORI = "fuori"
+DIAPERS_NESSUNA = "nessuna_raccolta"
+
+
+def normalize_diapers_types(types: Any) -> list[str]:
+    """Raccolte ammesse per i pannolini; assente/vuota = nessuna."""
+    if types is None:
+        return []
+    return normalize_bin_types(types, [])
+
+
+def diapers_allowed_on(
+    collections: Collections, date: datetime.date, diapers_types: Any
+) -> bool:
+    """True se quel giorno passa una raccolta ammessa per i pannolini."""
+    allowed = set(normalize_diapers_types(diapers_types))
+    return bool(allowed.intersection(collections.get(date, [])))
+
+
+def diapers_status_of(records: Records, date: datetime.date) -> str:
+    record = records.get(date.isoformat()) or {}
+    if record.get("pannolini_stato") == DIAPERS_FUORI:
+        return DIAPERS_FUORI
+    return DIAPERS_DA_CONFERMARE
+
+
+def diapers_state(
+    records: Records,
+    collections: Collections,
+    today: datetime.date,
+    *,
+    enabled: bool = False,
+    diapers_types: Any = None,
+    confirm_enabled: bool = True,
+    note: str = "",
+) -> dict[str, Any]:
+    """Stato pannolini per card/sensore: domani e' il giorno rilevante.
+
+    La riga in card appare solo se domani passa una raccolta ammessa;
+    oggi conta solo se gia' confermato (nessun promemoria di ritiro).
+    """
+    types = normalize_diapers_types(diapers_types)
+    tomorrow = today + datetime.timedelta(days=1)
+    tomorrow_allowed = bool(enabled) and diapers_allowed_on(
+        collections, tomorrow, types
+    )
+    today_allowed = bool(enabled) and diapers_allowed_on(
+        collections, today, types
+    )
+    date = tomorrow if tomorrow_allowed else (today if today_allowed else None)
+    status = DIAPERS_NESSUNA
+    if date is not None:
+        status = diapers_status_of(records, date)
+    record = records.get(date.isoformat(), {}) if date else {}
+    return {
+        "attivi": bool(enabled),
+        "raccolte_ammesse": types,
+        "nota": str(note or "").strip(),
+        "conferma": bool(confirm_enabled),
+        "domani": tomorrow_allowed,
+        "oggi": today_allowed,
+        "data": date,
+        "stato": status,
+        "fuori_il": record.get("pannolini_fuori_il"),
+    }
+
+
+def _diapers_target(
+    records: Records,
+    collections: Collections,
+    today: datetime.date,
+    diapers_types: Any,
+) -> datetime.date | None:
+    for date in (today + datetime.timedelta(days=1), today):
+        if diapers_allowed_on(collections, date, diapers_types):
+            return date
+    return None
+
+
+def apply_diapers_out(
+    records: Records,
+    collections: Collections,
+    today: datetime.date,
+    now_iso: str,
+    diapers_types: Any = None,
+) -> tuple[Records, datetime.date | None]:
+    """Segna fuori i pannolini per domani (o oggi); idempotente."""
+    target = _diapers_target(records, collections, today, diapers_types)
+    if target is None:
+        return records, None
+    new = copy.deepcopy(records)
+    record = new.setdefault(target.isoformat(), {})
+    record["pannolini_stato"] = DIAPERS_FUORI
+    record.setdefault("pannolini_fuori_il", now_iso)
+    return new, target
+
+
+def apply_diapers_out_on_date(
+    records: Records,
+    collections: Collections,
+    date: datetime.date,
+    today: datetime.date,
+    now_iso: str,
+    diapers_types: Any = None,
+) -> tuple[Records, datetime.date | None]:
+    """Conferma pannolini solo per la raccolta indicata dalla notifica."""
+    if date not in (today, today + datetime.timedelta(days=1)):
+        return records, None
+    if not diapers_allowed_on(collections, date, diapers_types):
+        return records, None
+    new = copy.deepcopy(records)
+    record = new.setdefault(date.isoformat(), {})
+    record["pannolini_stato"] = DIAPERS_FUORI
+    record.setdefault("pannolini_fuori_il", now_iso)
+    return new, date
+
+
+def apply_diapers_cancel(
+    records: Records,
+    collections: Collections,
+    today: datetime.date,
+    diapers_types: Any = None,
+) -> tuple[Records, datetime.date | None]:
+    """Annulla la conferma pannolini (torna da confermare)."""
+    target = _diapers_target(records, collections, today, diapers_types)
+    if target is None:
+        return records, None
+    record = records.get(target.isoformat()) or {}
+    if record.get("pannolini_stato") != DIAPERS_FUORI:
+        return records, None
+    new = copy.deepcopy(records)
+    new_record = new.get(target.isoformat(), {})
+    new_record.pop("pannolini_stato", None)
+    new_record.pop("pannolini_fuori_il", None)
+    if not new_record:
+        new.pop(target.isoformat(), None)
+    return new, target
 
 
 def _resolve_types(
@@ -448,6 +595,16 @@ def expire_records(
                 continue
             if date < today - datetime.timedelta(days=reset_days):
                 continue
+        if date < today:
+            # Pannolini: nessun ritiro, lo stato non sopravvive alla
+            # raccolta anche se il record bidone resta in grazia.
+            record = {
+                k: v for k, v in record.items()
+                if not k.startswith("pannolini_")
+                and k != "promemoria_pannolini_inviato_il"
+            }
+            if not record:
+                continue
         new[key] = record
     return new, new != records
 
@@ -465,6 +622,9 @@ def reminders_due(
     bin_types: Any = None,
     out_types: Any = None,
     return_types: Any = None,
+    diapers_enabled: bool = False,
+    diapers_types: Any = None,
+    diapers_confirm_enabled: bool = True,
 ) -> list[dict[str, Any]]:
     """Promemoria da inviare ora (fuori non confermato / da ritirare).
 
@@ -481,17 +641,37 @@ def reminders_due(
         tomorrow = today + datetime.timedelta(days=1)
         for date in (today, tomorrow):
             types = bin_types_on(collections, date, out_list)
-            if not types or status_of(records, date) != STATUS_DA_CONFERMARE:
+            bin_due = bool(types) and status_of(records, date) == STATUS_DA_CONFERMARE
+            # Pannolini: promemoria anche se i bidoni sono gia' fuori,
+            # solo con conferma separata attiva e non ancora confermati.
+            diapers_due = bool(
+                diapers_enabled
+                and diapers_confirm_enabled
+                and diapers_allowed_on(collections, date, diapers_types)
+                and diapers_status_of(records, date) == DIAPERS_DA_CONFERMARE
+            )
+            if not bin_due and not diapers_due:
                 continue
             record = records.get(date.isoformat()) or {}
-            if record.get("promemoria_fuori_inviato_il"):
+            if bin_due and record.get("promemoria_fuori_inviato_il"):
+                bin_due = False
+            if diapers_due and record.get("promemoria_pannolini_inviato_il"):
+                diapers_due = False
+            if not bin_due and not diapers_due:
                 continue
-            if date == tomorrow and now.time() >= out_time:
-                due.append({"tipo": "fuori", "data": date, "rifiuti": list(types)})
-            elif date == today and (
-                MORNING_CATCHUP_START <= now.time() < MORNING_CATCHUP_END
-            ):
-                due.append({"tipo": "fuori", "data": date, "rifiuti": list(types)})
+            in_window = (
+                date == tomorrow and now.time() >= out_time
+            ) or (
+                date == today
+                and MORNING_CATCHUP_START <= now.time() < MORNING_CATCHUP_END
+            )
+            if in_window:
+                due.append({
+                    "tipo": "fuori",
+                    "data": date,
+                    "rifiuti": list(types) if bin_due else [],
+                    "pannolini": diapers_due,
+                })
 
     if in_enabled and now.time() >= in_time:
         for offset in range(reset_days, -1, -1):
@@ -503,20 +683,31 @@ def reminders_due(
             if record.get("promemoria_rientro_inviato_il") == today.isoformat():
                 continue
             # Un solo promemoria di ritiro alla volta: il piu' vecchio.
-            due.append({"tipo": "rientro", "data": date, "rifiuti": list(types)})
+            due.append({"tipo": "rientro", "data": date, "rifiuti": list(types), "pannolini": False})
             break
 
     return due
 
 
 def mark_reminder_sent(
-    records: Records, tipo: str, date: datetime.date, today: datetime.date
+    records: Records,
+    tipo: str,
+    date: datetime.date,
+    today: datetime.date,
+    *,
+    rifiuti: Any = None,
+    pannolini: bool = False,
 ) -> Records:
     new = copy.deepcopy(records)
     record = new.setdefault(date.isoformat(), {})
     record.setdefault("stato", STATUS_DA_CONFERMARE)
     if tipo == "fuori":
-        record["promemoria_fuori_inviato_il"] = today.isoformat()
+        # Segna solo le parti davvero incluse nel promemoria: un
+        # promemoria solo-pannolini non brucia quello dei bidoni.
+        if rifiuti is None or list(rifiuti):
+            record["promemoria_fuori_inviato_il"] = today.isoformat()
+        if pannolini:
+            record["promemoria_pannolini_inviato_il"] = today.isoformat()
     else:
         record["promemoria_rientro_inviato_il"] = today.isoformat()
     return new
@@ -544,22 +735,32 @@ def build_bin_reminder(
     types: list[str],
     place: str,
     today: datetime.date,
+    *,
+    pannolini: bool = False,
+    pannolini_nota: str = "",
 ) -> tuple[str, str]:
     """Titolo e messaggio del promemoria bidone non confermato."""
     elenco = _elenco(types)
     quando = _quando(date, today)
     if tipo == "fuori":
         title = "⚠️ Raccolta non confermata fuori"
-        if date == today:
+        if types and date == today:
             message = (
                 f"Raccolta oggi ({place}): non risulta confermato "
                 f"fuori. Porta fuori: {elenco}"
             )
-        else:
+        elif types:
             message = (
                 f"Raccolta {quando} ({place}): non risulta ancora "
                 f"fuori. Porta fuori: {elenco}"
             )
+        else:
+            message = f"Raccolta {quando} ({place}): manca una conferma."
+        if pannolini:
+            message += "\n👶 Pannolini"
+            note = str(pannolini_nota or "").strip()
+            if note:
+                message += f" — {note}"
     else:
         title = "⚠️ Bidone da ritirare"
         message = (

@@ -579,3 +579,58 @@ console.log("test_card.mjs: alias legacy e stub config OK");
 }
 
 console.log("test_card.mjs: editor visivo OK");
+
+// Riga pannolini: solo se attiva e domani ammesso, conferma separata.
+{
+  const { html, buttons, calls } = makeCard({
+    ...base,
+    "sensor.bidone_raccolta": ent("sensor.bidone_raccolta", "da_confermare", {
+      data_raccolta: iso(domani),
+      rifiuti: ["secco", "umido"],
+      rifiuti_fuori: ["secco", "umido"],
+      rifiuti_rientro: ["umido"],
+      azione_richiesta: "porta_fuori",
+      pannolini_attivi: true,
+      pannolini_domani: true,
+      pannolini_raccolte: ["secco", "umido"],
+      pannolini_nota: "Sacco dedicato accanto al bidone",
+      pannolini_conferma: true,
+      pannolini_stato: "da_confermare",
+    }),
+    "button.pannolini_segna_fuori": ent("button.pannolini_segna_fuori", "unknown"),
+  });
+  assert.match(html, /👶/);
+  assert.match(html, /Pannolini/);
+  assert.match(html, /Con secco o umido · sacco dedicato accanto al bidone/);
+  const panBtn = buttons.find((b) => b.dataset.azione === "pannolini_fuori");
+  assert.ok(panBtn, "pulsante pannolini presente");
+  await panBtn.click();
+  assert.deepEqual(calls.at(-1), [
+    "button", "press", { entity_id: "button.pannolini_segna_fuori" },
+  ]);
+  // Spenta: nessuna riga.
+  const off = makeCard({
+    ...base,
+    "sensor.bidone_raccolta": ent("sensor.bidone_raccolta", "da_confermare", {
+      data_raccolta: iso(domani), rifiuti: ["secco"],
+      rifiuti_fuori: ["secco"], azione_richiesta: "porta_fuori",
+      pannolini_attivi: false, pannolini_domani: false,
+    }),
+  });
+  assert.doesNotMatch(off.html, /Pannolini/);
+  // Confermata: pulsante ✓ Fuori che annulla.
+  const done = makeCard({
+    ...base,
+    "sensor.bidone_raccolta": ent("sensor.bidone_raccolta", "fuori", {
+      data_raccolta: iso(domani), rifiuti: ["secco", "umido"],
+      rifiuti_fuori: ["secco", "umido"], rifiuti_rientro: ["umido"],
+      azione_richiesta: "riporta_dentro",
+      pannolini_attivi: true, pannolini_domani: true,
+      pannolini_raccolte: ["secco", "umido"], pannolini_nota: "",
+      pannolini_conferma: true, pannolini_stato: "fuori",
+    }),
+  });
+  assert.match(done.html, /✓ Fuori/);
+  assert.ok(done.buttons.some((b) => b.dataset.azione === "pannolini_annulla"));
+}
+console.log("test_card.mjs: pannolini OK");

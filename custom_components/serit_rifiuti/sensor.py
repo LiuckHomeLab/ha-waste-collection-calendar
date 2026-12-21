@@ -150,7 +150,11 @@ class ProssimaRaccoltaSensor(SeritRifiutiSensorBase):
             "comune": self.coordinator.comune,
             "zona": self.coordinator.zona,
             "prossime_raccolte": [
-                {"data": date.isoformat(), "rifiuti": types}
+                {
+                    "data": date.isoformat(),
+                    "rifiuti": types,
+                    "pannolini": self.coordinator.diapers_allowed(date),
+                }
                 for date, types in upcoming
             ],
             "calendario_fino_a": (
@@ -217,6 +221,8 @@ class BidoneSensor(SeritRifiutiSensorBase):
             else {}
         )
         prossima = state["prossima_data"]
+        pannolini = state.get("pannolini") or {}
+        pannolini_data = pannolini.get("data")
         return {
             "data_raccolta": date.isoformat() if date else None,
             "rifiuti": state["rifiuti"],
@@ -250,4 +256,14 @@ class BidoneSensor(SeritRifiutiSensorBase):
             ),
             "comune": self.coordinator.comune,
             "zona": self.coordinator.zona,
+            "pannolini_attivi": bool(pannolini.get("attivi")),
+            "pannolini_raccolte": pannolini.get("raccolte_ammesse", []),
+            "pannolini_nota": pannolini.get("nota", ""),
+            "pannolini_conferma": bool(pannolini.get("conferma", True)),
+            "pannolini_domani": bool(pannolini.get("domani")),
+            "pannolini_stato": pannolini.get("stato"),
+            "pannolini_data": (
+                pannolini_data.isoformat() if pannolini_data else None
+            ),
+            "pannolini_fuori_il": pannolini.get("fuori_il"),
         }

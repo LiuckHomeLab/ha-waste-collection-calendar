@@ -74,3 +74,25 @@ annulla_conferma_bidone:
       required: false
       selector:
         text:
+
+segna_pannolini_fuori:
+  name: Segna pannolini fuori
+  description: Conferma che il sacco dei pannolini è stato portato fuori per la raccolta di oggi/domani (solo se l'opzione pannolini è attiva).
+  fields:
+    entry_id:
+      name: ID configurazione
+      description: Solo con più configurazioni Waste Collection Calendar.
+      required: false
+      selector:
+        text:
+
+annulla_conferma_pannolini:
+  name: Annulla conferma pannolini
+  description: Annulla la conferma fuori dei pannolini.
+  fields:
+    entry_id:
+      name: ID configurazione
+      description: Solo con più configurazioni Waste Collection Calendar.
+      required: false
+      selector:
+        text:
