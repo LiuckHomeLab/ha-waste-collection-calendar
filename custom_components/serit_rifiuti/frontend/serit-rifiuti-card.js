@@ -27,7 +27,7 @@
 // serit_rifiuti.segna_bidone_fuori / segna_bidone_ritirato /
 // annulla_conferma_bidone.
 
-const CARD_VERSION = "1.5.7";
+const CARD_VERSION = "1.5.8";
 
 const ICONE = {
   plastica: "🧴",
@@ -332,7 +332,7 @@ class SeritRifiutiCard extends HTMLElement {
       <section class="modal" role="dialog" aria-modal="true" aria-labelledby="waste-modal-title">
         <div class="handle"></div>
         <div class="mhead">
-          <div class="micon">♻</div>
+          <div class="micon"><svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="wcc-grad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0091c9"/><stop offset="1" stop-color="#673ab7"/></linearGradient></defs><path d="M40 35 Q50 24 60 35" fill="none" stroke="url(#wcc-grad)" stroke-width="9.5" stroke-linecap="round"/><path d="M19 37 H81" fill="none" stroke="#f5b301" stroke-width="9" stroke-linecap="round"/><path d="M28 47 L33 84 H67 L72 47" fill="none" stroke="url(#wcc-grad)" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 58 V72" fill="none" stroke="url(#wcc-grad)" stroke-width="8" opacity=".55" stroke-linecap="round"/><path d="M58 58 V72" fill="none" stroke="url(#wcc-grad)" stroke-width="8" opacity=".55" stroke-linecap="round"/></svg></div>
           <div><h2 id="waste-modal-title">Prossime raccolte</h2>
           <p>${escapeHtml(luogo ? `${luogo} · da portare fuori la sera prima` : "Da portare fuori la sera prima")}</p></div>
           <button type="button" class="x" data-close aria-label="Chiudi">×</button>
@@ -581,9 +581,10 @@ class SeritRifiutiCard extends HTMLElement {
         .mhead { display: flex; align-items: flex-start; gap: 12px; }
         .micon {
           width: 42px; height: 42px; border-radius: 14px; flex: 0 0 auto;
-          background: rgba(76,175,80,.18); color: var(--success-color, #62d977);
+          background: #f4f6f8;
           display: grid; place-items: center; font-size: 28px;
         }
+        .micon svg { width: 34px; height: 34px; display: block; }
         .mhead h2 { font-size: 20px; margin: 0; }
         .mhead p { color: var(--secondary-text-color); font-size: 13px; margin: 3px 0 0; }
         .x {

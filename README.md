@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="brand/logo.png" alt="Waste Collection Calendar" width="520">
+  <img src="custom_components/serit_rifiuti/brand/logo.png" alt="Waste Collection Calendar" width="520">
 </p>
 
 # Waste Collection Calendar — integrazione Home Assistant
