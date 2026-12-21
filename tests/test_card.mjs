@@ -41,6 +41,41 @@ class FakeElement {
   }
 }
 
+class FakeInput {
+  constructor(id, value) {
+    this.id = id;
+    this.value = value;
+    this._listeners = {};
+  }
+  addEventListener(event, fn) {
+    this._listeners[event] = fn;
+  }
+  change() {
+    this._listeners.change();
+  }
+}
+
+// Contenitore #form dell'editor (fallback senza ha-form).
+class FakeHost {
+  set innerHTML(html) {
+    this._html = html;
+    this._inputs = [
+      ...html.matchAll(/<input id="(\w+)" value="([^"]*)"/g),
+    ].map((m) => new FakeInput(m[1], m[2]));
+  }
+  get innerHTML() {
+    return this._html || "";
+  }
+  querySelector(selector) {
+    return (this._inputs || []).find((i) => `#${i.id}` === selector) || null;
+  }
+  querySelectorAll(selector) {
+    if (selector === "input") return this._inputs || [];
+    return [];
+  }
+  appendChild() {}
+}
+
 class FakeShadow {
   set innerHTML(html) {
     this._html = html;
@@ -52,6 +87,7 @@ class FakeShadow {
     );
     this._card = new FakeElement();
     this._scrim = html.includes("data-close-scrim") ? new FakeElement() : null;
+    this._host = html.includes('id="form"') ? new FakeHost() : null;
   }
   get innerHTML() {
     return this._html || "";
@@ -59,6 +95,7 @@ class FakeShadow {
   querySelector(selector) {
     if (selector === "ha-card") return this._card;
     if (selector === "[data-close-scrim]") return this._scrim;
+    if (selector === "#form") return this._host;
     return null;
   }
   querySelectorAll(selector) {
@@ -67,24 +104,48 @@ class FakeShadow {
   }
 }
 
-let CardClass = null;
+const registry = new Map();
 globalThis.HTMLElement = class {
   attachShadow() {
     this.shadowRoot = new FakeShadow();
     return this.shadowRoot;
   }
+  dispatchEvent(event) {
+    this._dispatched = event;
+    return true;
+  }
 };
 globalThis.customElements = {
-  get: () => CardClass,
-  define: (_name, cls) => {
-    CardClass = cls;
+  get: (name) => registry.get(name),
+  define: (name, cls) => {
+    assert.ok(!registry.has(name), `${name} registrato due volte`);
+    registry.set(name, cls);
   },
 };
-globalThis.window = {};
+globalThis.document = {
+  createElement: (name) => new (registry.get(name))(),
+};
+// Voce legacy già presente da una versione precedente dello script:
+// deve sparire dal selettore, resta solo il nuovo nome.
+globalThis.window = {
+  customCards: [{ type: "serit-rifiuti-card", name: "Vecchia" }],
+};
 
 eval(fs.readFileSync(cardPath, "utf8"));
-assert.ok(CardClass, "card registrata");
-assert.equal(window.customCards[0].type, "serit-rifiuti-card");
+const CardClass = registry.get("waste-collection-calendar-card");
+const LegacyCardClass = registry.get("serit-rifiuti-card");
+assert.ok(CardClass, "nuova card registrata");
+assert.ok(LegacyCardClass, "alias legacy registrato");
+assert.ok(registry.get("waste-collection-calendar-card-editor"), "editor registrato");
+assert.notEqual(CardClass, LegacyCardClass, "alias con costruttore distinto");
+assert.ok(
+  Object.getPrototypeOf(LegacyCardClass) === CardClass,
+  "alias legacy è la stessa card"
+);
+assert.equal(window.customCards.length, 1, "solo una voce nel selettore");
+assert.equal(window.customCards[0].type, "waste-collection-calendar-card");
+assert.equal(window.customCards[0].name, "Waste Collection Calendar");
+assert.equal(window.customCards[0].preview, true);
 
 // --- Helper stati ---
 const pad = (n) => String(n).padStart(2, "0");
@@ -408,3 +469,113 @@ console.log("test_card.mjs: stati senza duplicazione OK");
 }
 
 console.log("test_card.mjs: modale prossime raccolte OK");
+
+// Alias legacy: stessa resa del nuovo tipo.
+{
+  const legacy = new LegacyCardClass();
+  legacy.setConfig({});
+  legacy.hass = { states: base, callService: async () => {} };
+  assert.match(legacy.shadowRoot.innerHTML, /Stasera porta fuori:/);
+}
+
+// getStubConfig: sceglie il sensore rifiuti reale se presente.
+{
+  // Nome predefinito preferito, con prossima raccolta e bidone coerenti.
+  assert.deepEqual(
+    CardClass.getStubConfig({
+      states: {
+        "sensor.casa_rifiuti_domani": ent("sensor.casa_rifiuti_domani", "1"),
+        "sensor.bidone_raccolta": ent("sensor.bidone_raccolta", "fuori"),
+        ...base,
+      },
+    }),
+    {
+      entity: "sensor.rifiuti_domani",
+      entity_next: "sensor.prossima_raccolta_rifiuti",
+      entity_bidone: "sensor.bidone_raccolta",
+    }
+  );
+  // Solo prefisso dispositivo: sceglie quello e i suoi compagni.
+  assert.deepEqual(
+    CardClass.getStubConfig({
+      states: {
+        "sensor.casa_rifiuti_domani": ent("sensor.casa_rifiuti_domani", "1"),
+        "sensor.casa_prossima_raccolta_rifiuti": ent(
+          "sensor.casa_prossima_raccolta_rifiuti",
+          iso(domani)
+        ),
+        "sensor.altra_bidone_raccolta": ent(
+          "sensor.altra_bidone_raccolta",
+          "fuori"
+        ),
+      },
+    }),
+    {
+      entity: "sensor.casa_rifiuti_domani",
+      entity_next: "sensor.casa_prossima_raccolta_rifiuti",
+    }
+  );
+  // Sensore disponibile preferito a uno unavailable.
+  assert.equal(
+    CardClass.getStubConfig({
+      states: {
+        "sensor.aaa_rifiuti_domani": ent("sensor.aaa_rifiuti_domani", "unavailable"),
+        "sensor.zzz_rifiuti_domani": ent("sensor.zzz_rifiuti_domani", "0"),
+      },
+    }).entity,
+    "sensor.zzz_rifiuti_domani"
+  );
+  // Nessun sensore (o niente hass): configurazione vuota.
+  assert.deepEqual(CardClass.getStubConfig({ states: {} }), {});
+  assert.deepEqual(CardClass.getStubConfig(), {});
+  // Anche l'alias legacy eredita stub ed editor.
+  assert.equal(
+    LegacyCardClass.getStubConfig({ states: base }).entity,
+    "sensor.rifiuti_domani"
+  );
+}
+
+console.log("test_card.mjs: alias legacy e stub config OK");
+
+// Editor visivo: entity/title reali, altre opzioni preservate,
+// valori vuoti rimossi (ricerca automatica / titolo predefinito).
+{
+  const editor = CardClass.getConfigElement();
+  assert.ok(editor instanceof registry.get("waste-collection-calendar-card-editor"));
+  editor.setConfig({
+    type: "custom:waste-collection-calendar-card",
+    entity: "sensor.rifiuti_domani",
+    title: "Rifiuti",
+    show_bidone: false,
+    entity_next: "sensor.prossima_raccolta_rifiuti",
+  });
+  editor.hass = { states: base };
+  const host = editor.shadowRoot._host;
+  assert.equal(host.querySelector("#entity").value, "sensor.rifiuti_domani");
+  assert.equal(host.querySelector("#title").value, "Rifiuti");
+
+  host.querySelector("#title").value = "  Raccolta  ";
+  host.querySelector("#title").change();
+  assert.equal(editor._dispatched.type, "config-changed");
+  assert.deepEqual(editor._dispatched.detail.config, {
+    type: "custom:waste-collection-calendar-card",
+    entity: "sensor.rifiuti_domani",
+    title: "Raccolta",
+    show_bidone: false,
+    entity_next: "sensor.prossima_raccolta_rifiuti",
+  });
+
+  // Svuotando entrambi i campi le chiavi spariscono, il resto resta.
+  editor.setConfig(editor._dispatched.detail.config);
+  const host3 = editor.shadowRoot._host;
+  host3.querySelector("#entity").value = "";
+  host3.querySelector("#title").value = "   ";
+  host3.querySelector("#entity").change();
+  assert.deepEqual(editor._dispatched.detail.config, {
+    type: "custom:waste-collection-calendar-card",
+    show_bidone: false,
+    entity_next: "sensor.prossima_raccolta_rifiuti",
+  });
+}
+
+console.log("test_card.mjs: editor visivo OK");

@@ -239,8 +239,14 @@ raccolta, senza chip né pulsanti, e se mancano i pulsanti usa i
 servizi `serit_rifiuti.segna_bidone_fuori` / `segna_bidone_rientrato`
 / `annulla_conferma_bidone`.
 
+Dall'editor visivo della card si scelgono sensore rifiuti e titolo
+(lasciandoli vuoti valgono la ricerca automatica e il titolo
+«Raccolta differenziata»); in YAML restano disponibili anche le
+altre opzioni:
+
 ```yaml
-type: custom:serit-rifiuti-card
+type: custom:waste-collection-calendar-card
+# il vecchio type custom:serit-rifiuti-card resta supportato come alias
 # entity: sensor.rifiuti_domani                 # opzionale
 # entity_next: sensor.prossima_raccolta_rifiuti # opzionale
 # entity_bidone: sensor.bidone_raccolta         # opzionale

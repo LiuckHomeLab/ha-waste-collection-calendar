@@ -7,7 +7,10 @@
 // (render approvato il 20/12/2026).
 //
 // Configurazione:
-//   type: custom:serit-rifiuti-card
+//   type: custom:waste-collection-calendar-card
+//   (il vecchio type custom:serit-rifiuti-card resta supportato come
+//   alias per le dashboard esistenti; nel selettore card compare solo
+//   il nuovo nome)
 //   entity: sensor.rifiuti_domani            # opzionale
 //   entity_next: sensor.prossima_raccolta_rifiuti  # opzionale
 //   entity_bidone: sensor.bidone_raccolta    # opzionale
@@ -27,7 +30,7 @@
 // serit_rifiuti.segna_bidone_fuori / segna_bidone_ritirato /
 // annulla_conferma_bidone.
 
-const CARD_VERSION = "1.5.8";
+const CARD_VERSION = "1.6.0";
 
 const ICONE = {
   plastica: "🧴",
@@ -108,7 +111,7 @@ function maiuscola(value) {
   return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
 }
 
-class SeritRifiutiCard extends HTMLElement {
+class WasteCollectionCalendarCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
@@ -120,8 +123,44 @@ class SeritRifiutiCard extends HTMLElement {
     this._pressStart = null;
   }
 
-  static getStubConfig() {
-    return {};
+  static getConfigElement() {
+    return document.createElement("waste-collection-calendar-card-editor");
+  }
+
+  // Configurazione proposta dal selettore card: se in Home Assistant
+  // c'è già un sensore rifiuti reale lo sceglie (con prossima raccolta
+  // e bidone della stessa configurazione, se presenti), così
+  // l'anteprima mostra subito i dati veri. Senza sensore la card
+  // resta vuota e lo cerca da sola appena l'integrazione è pronta.
+  static getStubConfig(hass) {
+    const states = (hass && hass.states) || {};
+    const candidati = Object.keys(states)
+      .filter(
+        (id) =>
+          id === "sensor.rifiuti_domani" || id.endsWith("_rifiuti_domani")
+      )
+      .sort((a, b) => {
+        // Nome predefinito prima, poi sensori disponibili, poi alfabetico.
+        const peso = (id) =>
+          (id === "sensor.rifiuti_domani" ? 0 : 2) +
+          (["unavailable", "unknown"].includes(states[id].state) ? 1 : 0);
+        return peso(a) - peso(b) || a.localeCompare(b);
+      });
+    if (!candidati.length) return {};
+    const entity = candidati[0];
+    const prefix = entity
+      .slice("sensor.".length, -"rifiuti_domani".length)
+      .replace(/_$/, "");
+    const config = { entity };
+    const next = prefix
+      ? `sensor.${prefix}_prossima_raccolta_rifiuti`
+      : "sensor.prossima_raccolta_rifiuti";
+    if (states[next]) config.entity_next = next;
+    const bidone = prefix
+      ? `sensor.${prefix}_bidone_raccolta`
+      : "sensor.bidone_raccolta";
+    if (states[bidone]) config.entity_bidone = bidone;
+    return config;
   }
 
   setConfig(config) {
@@ -667,15 +706,157 @@ class SeritRifiutiCard extends HTMLElement {
   }
 }
 
+// Editor visivo semplice: sensore rifiuti e titolo, le due opzioni
+// che servono davvero. Le altre opzioni YAML (entity_next,
+// entity_bidone, pulsanti, show_bidone) restano nella configurazione
+// senza essere toccate. Sensore o titolo vuoti = scelta automatica /
+// titolo predefinito, quindi la chiave viene tolta.
+class WasteCollectionCalendarCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+  }
+
+  setConfig(config) {
+    this._config = { ...(config || {}) };
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    const form = this.shadowRoot.querySelector("ha-form");
+    if (form) form.hass = hass;
+  }
+
+  _emit(value) {
+    const config = { ...this._config };
+    for (const key of ["entity", "title"]) {
+      const v = typeof value[key] === "string" ? value[key].trim() : value[key];
+      if (v) config[key] = v;
+      else delete config[key];
+    }
+    this._config = config;
+    this.dispatchEvent(
+      new CustomEvent("config-changed", {
+        detail: { config },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  }
+
+  _render() {
+    const data = {
+      entity: this._config.entity || "",
+      title: this._config.title || "",
+    };
+    this.shadowRoot.innerHTML = `
+      <style>
+        .field { display: grid; gap: 4px; margin-bottom: 12px; }
+        label { font-size: 14px; color: var(--primary-text-color); }
+        input {
+          width: 100%; box-sizing: border-box; padding: 10px;
+          border: 1px solid var(--divider-color, #ccc); border-radius: 8px;
+          background: var(--card-background-color, #fff);
+          color: var(--primary-text-color); font: inherit;
+        }
+        .note { font-size: 13px; color: var(--secondary-text-color); margin: 0; }
+      </style>
+      <div id="form"></div>
+      <p class="note">Lascia il sensore vuoto per trovarlo automaticamente.
+      Lascia il titolo vuoto per usare «Raccolta differenziata».</p>`;
+    const host = this.shadowRoot.querySelector("#form");
+    if (customElements.get("ha-form")) {
+      const form = document.createElement("ha-form");
+      form.hass = this._hass;
+      form.data = data;
+      form.schema = [
+        {
+          name: "entity",
+          label: "Sensore rifiuti (opzionale)",
+          selector: { entity: { domain: "sensor" } },
+        },
+        { name: "title", label: "Titolo", selector: { text: {} } },
+      ];
+      form.computeLabel = (field) => field.label || field.name;
+      form.addEventListener("value-changed", (event) =>
+        this._emit(event.detail.value || {})
+      );
+      host.appendChild(form);
+      return;
+    }
+    // Senza ha-form (anteprime fuori da Home Assistant): campi semplici.
+    host.innerHTML = `
+      <div class="field">
+        <label for="entity">Sensore rifiuti (opzionale)</label>
+        <input id="entity" value="${escapeHtml(data.entity)}"
+          placeholder="sensor.rifiuti_domani">
+      </div>
+      <div class="field">
+        <label for="title">Titolo</label>
+        <input id="title" value="${escapeHtml(data.title)}"
+          placeholder="Raccolta differenziata">
+      </div>`;
+    host.querySelectorAll("input").forEach((input) =>
+      input.addEventListener("change", () =>
+        this._emit({
+          entity: host.querySelector("#entity").value,
+          title: host.querySelector("#title").value,
+        })
+      )
+    );
+    if (customElements.whenDefined) {
+      customElements
+        .whenDefined("ha-form")
+        .then(() => {
+          if (this.isConnected) this._render();
+        })
+        .catch(() => {});
+    }
+  }
+}
+
+if (!customElements.get("waste-collection-calendar-card-editor")) {
+  customElements.define(
+    "waste-collection-calendar-card-editor",
+    WasteCollectionCalendarCardEditor
+  );
+}
+
+if (!customElements.get("waste-collection-calendar-card")) {
+  customElements.define(
+    "waste-collection-calendar-card",
+    WasteCollectionCalendarCard
+  );
+}
+
+// Alias legacy: le dashboard esistenti con
+// type: custom:serit-rifiuti-card continuano a funzionare identiche.
+// Serve una sottoclasse: lo stesso costruttore non può essere
+// registrato con due nomi diversi.
+class SeritRifiutiCard extends WasteCollectionCalendarCard {}
 if (!customElements.get("serit-rifiuti-card")) {
   customElements.define("serit-rifiuti-card", SeritRifiutiCard);
 }
 
-window.customCards = window.customCards || [];
-window.customCards.push({
-  type: "serit-rifiuti-card",
-  name: "Waste Collection Calendar",
-  description:
-    "Cosa portare fuori stasera, conferma bidone e prossime raccolte con pressione lunga (integrazione Waste Collection Calendar).",
-  preview: false,
-});
+// Nel selettore card compare solo il nuovo nome (l'alias legacy resta
+// utilizzabile da YAML ma non viene proposto). Se una versione
+// precedente dello script ha già registrato la voce vecchia nella
+// stessa sessione, viene rimossa.
+window.customCards = (window.customCards || []).filter(
+  (card) => card.type !== "serit-rifiuti-card"
+);
+if (
+  !window.customCards.some(
+    (card) => card.type === "waste-collection-calendar-card"
+  )
+) {
+  window.customCards.push({
+    type: "waste-collection-calendar-card",
+    name: "Waste Collection Calendar",
+    description:
+      "Cosa portare fuori stasera, conferma bidone e prossime raccolte con pressione lunga (integrazione Waste Collection Calendar).",
+    preview: true,
+  });
+}
