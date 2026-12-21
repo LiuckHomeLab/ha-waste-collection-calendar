@@ -8,6 +8,9 @@
 // Riga pannolini opzionale (render approvato il 21/12/2026): visibile
 // solo se l'opzione e' attiva e domani passa una raccolta ammessa,
 // con conferma separata dai bidoni; 👶 anche nella modale.
+// Ecocentro (render approvato il 21/12/2026): mai nella card
+// quotidiana; sezione collassabile chiusa di default in fondo alla
+// modale, orari automatici dal PDF o manuali dagli attributi.
 //
 // Configurazione:
 //   type: custom:waste-collection-calendar-card
@@ -33,7 +36,7 @@
 // serit_rifiuti.segna_bidone_fuori / segna_bidone_ritirato /
 // annulla_conferma_bidone.
 
-const CARD_VERSION = "1.7.0";
+const CARD_VERSION = "1.8.0";
 
 const ICONE = {
   plastica: "🧴",
@@ -138,6 +141,7 @@ class WasteCollectionCalendarCard extends HTMLElement {
     this._lastRender = "";
     this._hasActions = false;
     this._modalOpen = false;
+    this._ecoOpen = new Set();
     this._pressTimer = null;
     this._pressStart = null;
   }
@@ -268,6 +272,8 @@ class WasteCollectionCalendarCard extends HTMLElement {
   _closeModal() {
     if (this._modalOpen) {
       this._modalOpen = false;
+      this._ecoOpen.clear();
+    this._ecoOpen = new Set();
       this._lastRender = "";
       this._render();
     }
@@ -306,6 +312,92 @@ class WasteCollectionCalendarCard extends HTMLElement {
       card.addEventListener(name, () => this._cancelPress())
     );
     card.addEventListener("contextmenu", (event) => event.preventDefault());
+  }
+
+
+  _ecoSeason(center, date) {
+    const seasons = Array.isArray(center.seasons) ? center.seasons : [];
+    return seasons.find((season) =>
+      (season.months || []).includes(date.getMonth() + 1)
+    ) || seasons[0] || null;
+  }
+
+  _ecoSlots(center, date) {
+    const season = this._ecoSeason(center, date);
+    const days = ["lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato", "domenica"];
+    return (season && season.days && season.days[days[(date.getDay() + 6) % 7]]) || [];
+  }
+
+  _ecoStatus(center, oggi) {
+    const pad = (n) => String(n).padStart(2, "0");
+    const now = `${pad(oggi.getHours())}:${pad(oggi.getMinutes())}`;
+    const todaySlots = this._ecoSlots(center, oggi);
+    for (const [start, end] of todaySlots) {
+      if (now >= start && now < end) return { open: true, text: `Aperto ora · chiude ${end}` };
+      if (now < start) return { open: false, text: `Chiuso ora · apre oggi ${start}` };
+    }
+    for (let offset = 1; offset <= 14; offset++) {
+      const date = new Date(oggi);
+      date.setDate(oggi.getDate() + offset);
+      const slots = this._ecoSlots(center, date);
+      if (slots.length) {
+        const when = offset === 1 ? "domani" : maiuscola(date.toLocaleDateString("it-IT", { weekday: "long" }));
+        return { open: false, text: `Chiuso oggi · riapre ${when} ${slots[0][0]}–${slots[0][1]}` };
+      }
+    }
+    return { open: false, text: "Chiuso oggi" };
+  }
+
+  _ecoHtml(attrs, oggi) {
+    const eco = attrs.ecocentri || {};
+    const centers = Array.isArray(eco.centers) ? eco.centers : [];
+    if (!eco.show || !centers.length) return "";
+    const dayKeys = ["lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato", "domenica"];
+    const dayLabels = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
+    const todayIdx = (oggi.getDay() + 6) % 7;
+    const sourceUrl = typeof eco.source_url === "string" && /^https?:\/\//.test(eco.source_url)
+      ? eco.source_url : "";
+    const updated = eco.updated_at
+      ? new Date(eco.updated_at).toLocaleDateString("it-IT") : "";
+    const source = eco.mode === "manual"
+      ? "Orari inseriti a mano"
+      : `Fonte: calendario ufficiale${eco.year ? ` ${eco.year}` : ""}${updated ? ` · aggiornato il ${updated}` : ""}${sourceUrl ? ` · <a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener">Apri PDF</a>` : ""}`;
+    return centers.map((center, index) => {
+      const status = this._ecoStatus(center, oggi);
+      const open = this._ecoOpen.has(index);
+      const seasons = (center.seasons || []).map((season) => {
+        const current = (season.months || []).includes(oggi.getMonth() + 1);
+        const rows = dayKeys.map((day, dayIdx) => {
+          const slots = (season.days && season.days[day]) || [];
+          const value = slots.length
+            ? slots.map(([a, b]) => `${a}–${b}`).join(" · ")
+            : "Chiuso";
+          return `<div class="ecoday${current && dayIdx === todayIdx ? " today" : ""}">
+            <span>${dayLabels[dayIdx]}${current && dayIdx === todayIdx ? " · oggi" : ""}</span>
+            <span class="${slots.length ? "" : "off"}">${escapeHtml(value)}</span></div>`;
+        }).join("");
+        return `<div class="ecoseason">${escapeHtml(season.label || "Orari")}${current ? " · in vigore ora" : ""}</div>${rows}`;
+      }).join("");
+      const notes = [...(center.notes || [])];
+      const subtitle = [center.address, ...notes].filter(Boolean).join(" · ");
+      return `<div class="eco${open ? " open" : ""}">
+        <button type="button" class="ecohead" data-eco-toggle="${index}"
+          aria-expanded="${open}" aria-controls="waste-eco-${index}">
+          <span aria-hidden="true">🏭</span>
+          <span class="ecogrow"><span class="econame">${escapeHtml(center.name || "Ecocentro")}</span>
+          <span class="ecohint">${escapeHtml(status.text)} · tocca per gli orari</span></span>
+          <span class="ecochev" aria-hidden="true">▸</span>
+        </button>
+        <div class="ecobody" id="waste-eco-${index}" ${open ? "" : "hidden"}>
+          ${subtitle ? `<p class="ecosub">${escapeHtml(subtitle)}</p>` : ""}
+          <span class="state ${status.open ? "ok" : "pending"}">${escapeHtml(status.text)}</span>
+          <span class="state future">${eco.mode === "manual" ? "Manuale" : "Automatico da PDF"}</span>
+          ${seasons}
+          <div class="notice">Chiuso nelle festività infrasettimanali. Le chiusure straordinarie (lavori, Ferragosto) non sono nel PDF: verifica la fonte ufficiale.</div>
+          <p class="ecosource">${source}</p>
+        </div>
+      </div>`;
+    }).join("");
   }
 
   _modalHtml(nextObj, bidoneObj, statoBidone, oggi, oggiIso) {
@@ -395,7 +487,7 @@ class WasteCollectionCalendarCard extends HTMLElement {
           <p>${escapeHtml(luogo ? `${luogo} · da portare fuori la sera prima` : "Da portare fuori la sera prima")}</p></div>
           <button type="button" class="x" data-close aria-label="Chiudi">×</button>
         </div>
-        ${contenuto}${avviso}
+        ${contenuto}${avviso}${this._ecoHtml(attrs, oggi)}
         <button type="button" class="close" data-close>Chiudi</button>
       </section>
     </div>`;
@@ -726,6 +818,22 @@ class WasteCollectionCalendarCard extends HTMLElement {
           border-radius: 16px; padding: 12px 13px; font-size: 13px; line-height: 1.4;
         }
         .empty { color: var(--secondary-text-color); padding: 22px 4px 8px; }
+        .eco { margin-top: 22px; border: 1px solid var(--divider-color, #303844); border-radius: 18px; background: var(--secondary-background-color, #20262f); overflow: hidden; }
+        .ecohead { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; background: none; border: 0; color: var(--primary-text-color); font: inherit; padding: 14px; cursor: pointer; box-sizing: border-box; }
+        .ecogrow { flex: 1; min-width: 0; }
+        .econame { display: block; font-weight: 760; font-size: 15px; overflow-wrap: anywhere; }
+        .ecohint { display: block; color: var(--secondary-text-color); font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }
+        .ecochev { color: var(--secondary-text-color); font-size: 18px; transition: transform .2s; flex: 0 0 auto; }
+        .eco.open .ecochev { transform: rotate(90deg); }
+        .ecobody { padding: 0 14px 14px; border-top: 1px solid var(--divider-color, #2d343f); }
+        .ecosub { color: var(--secondary-text-color); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+        .ecoseason { color: var(--secondary-text-color); font-size: 12px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; margin: 18px 2px 4px; }
+        .ecoday { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--card-background-color, #232932); border: 1px solid var(--divider-color, #303844); margin-top: 8px; font-size: 14px; }
+        .ecoday.today { border-color: var(--warning-color, #8a6420); }
+        .ecoday span:last-child { color: var(--secondary-text-color); text-align: right; }
+        .ecoday .off { opacity: .75; }
+        .ecosource { color: var(--secondary-text-color); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+        .ecosource a { color: var(--primary-color, #55c7ee); }
         .close {
           width: 100%; border: 1px solid var(--divider-color, #3a4656); border-radius: 15px;
           padding: 13px; margin-top: 16px; background: var(--secondary-background-color, #26313d);
@@ -760,6 +868,15 @@ class WasteCollectionCalendarCard extends HTMLElement {
       this._bindLongPress(this.shadowRoot.querySelector("ha-card"));
       this.shadowRoot.querySelectorAll("[data-close]").forEach((b) =>
         b.addEventListener("click", () => this._closeModal())
+      );
+      this.shadowRoot.querySelectorAll("[data-eco-toggle]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const index = Number(b.dataset.ecoToggle);
+          if (this._ecoOpen.has(index)) this._ecoOpen.delete(index);
+          else this._ecoOpen.add(index);
+          this._lastRender = "";
+          this._render();
+        })
       );
       const scrim = this.shadowRoot.querySelector("[data-close-scrim]");
       if (scrim) {

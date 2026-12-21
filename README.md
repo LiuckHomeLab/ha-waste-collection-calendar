@@ -168,6 +168,23 @@ segnare fuori i bidoni e non i pannolini, o viceversa, da card,
 notifica, pulsanti o servizi `serit_rifiuti.segna_pannolini_fuori` /
 `annulla_conferma_pannolini`. Nessun promemoria di ritiro: è un sacco.
 
+### 🏭 Ecocentro (orari)
+
+Da **Configura → Ecocentro** (o dalla pagina Rifiuti di Habix Home
+Suite) gli orari possono essere **automatici**, letti dall'ultima
+pagina del PDF già scaricato per le raccolte, oppure **manuali**
+(esempio: `Mar, Gio 14:00-17:00; Sab 09:00-12:00, 14:00-17:00`).
+Il manuale vince sempre e non viene sovrascritto dai refresh.
+
+Gli orari non compaiono nella card quotidiana: stanno solo in fondo
+alla modale delle prossime raccolte (pressione lunga), in una sezione
+collassabile chiusa di default, con stato aperto/chiuso, stagioni,
+note e fonte PDF. Se il PDF contiene più centri, il principale
+configurato sta in testa. Se il formato non è riconosciuto con
+certezza restano gli ultimi orari validi e compare un avviso in
+Repairs; senza orari validi la sezione non compare. Le chiusure
+straordinarie non presenti nel PDF restano da verificare alla fonte.
+
 ### Avviso cambiamenti del PDF ufficiale
 
 A ogni controllo (ogni 12 ore) il nuovo PDF viene confrontato con

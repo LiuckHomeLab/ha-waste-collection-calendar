@@ -85,6 +85,13 @@ class FakeShadow {
     this._closeButtons = [...html.matchAll(/data-close/g)].map(
       () => new FakeButton("", "")
     );
+    this._ecoButtons = [...html.matchAll(/data-eco-toggle="(\d+)"/g)].map(
+      (m) => {
+        const button = new FakeButton("", "");
+        button.dataset = { ecoToggle: m[1] };
+        return button;
+      }
+    );
     this._card = new FakeElement();
     this._scrim = html.includes("data-close-scrim") ? new FakeElement() : null;
     this._host = html.includes('id="form"') ? new FakeHost() : null;
@@ -100,6 +107,7 @@ class FakeShadow {
   }
   querySelectorAll(selector) {
     if (selector === "[data-close]") return this._closeButtons || [];
+    if (selector === "[data-eco-toggle]") return this._ecoButtons || [];
     return this._buttons || [];
   }
 }
@@ -634,3 +642,43 @@ console.log("test_card.mjs: editor visivo OK");
   assert.ok(done.buttons.some((b) => b.dataset.azione === "pannolini_annulla"));
 }
 console.log("test_card.mjs: pannolini OK");
+
+// Ecocentro: mai nella card quotidiana; in modale collassabile chiuso.
+{
+  const days = {
+    lunedi: [], martedi: [["14:00", "17:00"]], mercoledi: [],
+    giovedi: [["14:00", "17:00"]], venerdi: [],
+    sabato: [["09:00", "12:00"], ["14:00", "17:00"]], domenica: [],
+  };
+  const states = {
+    ...base,
+    "sensor.prossima_raccolta_rifiuti": ent(
+      "sensor.prossima_raccolta_rifiuti", iso(domani), {
+        rifiuti: ["umido"],
+        prossime_raccolte: [{ data: iso(domani), rifiuti: ["umido"] }],
+        ecocentri: {
+          show: true, mode: "auto", recognized: true,
+          source_url: "https://example.test/calendario.pdf", year: 2026,
+          centers: [{
+            name: "Ecocentro Mozzecane", address: "", notes: ["Documento richiesto"],
+            seasons: [{ label: "Ottobre – Maggio", months: [10,11,12,1,2,3,4,5], days }],
+          }],
+        },
+      }),
+  };
+  const { card, html } = makeCard(states);
+  assert.doesNotMatch(html, /Ecocentro Mozzecane/);
+  card._openModal();
+  const modal = card.shadowRoot.innerHTML;
+  assert.match(modal, /Ecocentro Mozzecane/);
+  assert.match(modal, /data-eco-toggle="0"/);
+  assert.match(modal, /aria-expanded="false"/);
+  assert.match(modal, /id="waste-eco-0" hidden/);
+  assert.match(modal, /tocca per gli orari/);
+  card._ecoOpen.add(0);
+  card._lastRender = "";
+  card._render();
+  assert.match(card.shadowRoot.innerHTML, /aria-expanded="true"/);
+  assert.match(card.shadowRoot.innerHTML, /Automatico da PDF/);
+}
+console.log("test_card.mjs: ecocentro collassabile OK");

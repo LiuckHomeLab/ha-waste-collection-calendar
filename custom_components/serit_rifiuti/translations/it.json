@@ -45,7 +45,8 @@
           "notify": "Notifica serale (orario e destinatari)",
           "bidone": "Conferma bidone (promemoria fuori/ritiro)",
           "pannolini": "Pannolini (promemoria opzionale)",
-          "calendario": "Calendario e zona"
+          "calendario": "Calendario e zona",
+          "ecocentro": "🏭 Ecocentro (orari)"
         }
       },
       "calendario": {
@@ -97,18 +98,37 @@
           "diapers_note": "Nota sul sacco (facoltativa)",
           "diapers_confirm_enabled": "Conferma «fuori» separata"
         }
+      },
+      "ecocentro": {
+        "title": "🏭 Ecocentro",
+        "description": "Orari letti dall’ultima pagina del PDF già usato per le raccolte e mostrati solo nella modale delle prossime raccolte, in una sezione collassabile chiusa di default. Se il formato non è riconosciuto con certezza restano gli ultimi orari validi e compare un avviso in Repairs. Il manuale vince sempre: esempio orari “Mar, Gio 14:00-17:00; Sab 09:00-12:00, 14:00-17:00”.",
+        "data": {
+          "ecocentro_mode": "Origine orari",
+          "ecocentro_show": "Mostra nella modale raccolte",
+          "ecocentro_primary": "Centro principale (nome esatto, facoltativo)",
+          "ecocentro_change_notify_enabled": "Avvisa se gli orari cambiano",
+          "ecocentro_manual_name": "Nome centro (manuale)",
+          "ecocentro_manual_address": "Indirizzo (manuale, facoltativo)",
+          "ecocentro_manual_schedule": "Orari manuali",
+          "ecocentro_manual_note": "Nota (manuale, facoltativa)"
+        }
       }
     },
     "error": {
       "notify_targets_required": "Scegli almeno un destinatario per la notifica, oppure disattivala.",
       "bin_targets_required": "Scegli almeno un destinatario per i promemoria bidone, oppure disattivali.",
-      "diapers_types_required": "Scegli almeno una raccolta con cui puoi mettere fuori i pannolini, oppure disattiva il promemoria."
+      "diapers_types_required": "Scegli almeno una raccolta con cui puoi mettere fuori i pannolini, oppure disattiva il promemoria.",
+      "ecocentro_manual_invalid": "Orari manuali non validi. Usa ad esempio: Mar, Gio 14:00-17:00; Sab 09:00-12:00, 14:00-17:00."
     }
   },
   "issues": {
     "calendario_non_leggibile": {
       "title": "Calendario rifiuti non leggibile",
       "description": "Il calendario {calendario} non si riesce più a leggere ({errore}). Il formato del PDF potrebbe essere cambiato: serve un aggiornamento dell'integrazione. Nel frattempo vengono usati i dati in cache, se presenti."
+    },
+    "ecocentro_non_riconosciuto": {
+      "title": "Orari ecocentro non riconosciuti",
+      "description": "Nel calendario {calendario} gli orari ecocentro non sono stati riconosciuti con certezza. Restano mostrati gli ultimi orari validi, se presenti; in alternativa imposta gli orari a mano nelle opzioni Ecocentro."
     }
   },
   "services": {

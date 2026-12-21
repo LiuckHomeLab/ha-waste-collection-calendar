@@ -168,6 +168,7 @@ def build_calendar_change_notification(
     place: str,
     changes: list[dict[str, Any]],
     source_url: str | None = None,
+    ecocentro_changes: list[str] | None = None,
 ) -> tuple[str, str, str]:
     """(titolo, messaggio telefono, messaggio completo per HA)."""
     title = "♻️ Calendario rifiuti aggiornato"
@@ -176,9 +177,16 @@ def build_calendar_change_notification(
     intro = (
         f"Il PDF ufficiale di {place} è cambiato: "
         f"{count} {noun} da oggi in poi."
+        if changes else
+        f"Gli orari ecocentro nel PDF ufficiale di {place} sono cambiati."
     )
-    phone = "\n".join([intro, *_change_lines(changes, PHONE_MAX_LINES)])
-    full_lines = [intro, "", *_change_lines(changes, FULL_MAX_LINES)]
+    eco = list(ecocentro_changes or [])
+    phone = "\n".join([
+        intro, *_change_lines(changes, PHONE_MAX_LINES), *eco[:3],
+    ])
+    full_lines = [
+        intro, "", *_change_lines(changes, FULL_MAX_LINES), *eco,
+    ]
     if source_url:
         full_lines += ["", f"PDF ufficiale: {source_url}"]
     return title, phone, "\n".join(full_lines)

@@ -160,6 +160,7 @@ class ProssimaRaccoltaSensor(SeritRifiutiSensorBase):
             "calendario_fino_a": (
                 calendar_until.isoformat() if calendar_until else None
             ),
+            "ecocentri": self.coordinator.ecocentri_state(),
         }
         if not upcoming:
             return {"rifiuti": [], **common}

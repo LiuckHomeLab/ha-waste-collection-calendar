@@ -24,6 +24,14 @@ CONF_DIAPERS_ENABLED = "diapers_enabled"
 CONF_DIAPERS_TYPES = "diapers_types"
 CONF_DIAPERS_NOTE = "diapers_note"
 CONF_DIAPERS_CONFIRM_ENABLED = "diapers_confirm_enabled"
+CONF_ECOCENTRO_MODE = "ecocentro_mode"
+CONF_ECOCENTRO_SHOW = "ecocentro_show"
+CONF_ECOCENTRO_PRIMARY = "ecocentro_primary"
+CONF_ECOCENTRO_CHANGE_NOTIFY_ENABLED = "ecocentro_change_notify_enabled"
+CONF_ECOCENTRO_MANUAL_NAME = "ecocentro_manual_name"
+CONF_ECOCENTRO_MANUAL_ADDRESS = "ecocentro_manual_address"
+CONF_ECOCENTRO_MANUAL_SCHEDULE = "ecocentro_manual_schedule"
+CONF_ECOCENTRO_MANUAL_NOTE = "ecocentro_manual_note"
 
 DEFAULT_NOTIFY_TIME = "20:00:00"
 # Promemoria bidone: disattivati e senza destinatari di default
@@ -58,6 +66,14 @@ ALL_OPTION_KEYS = (
     CONF_DIAPERS_TYPES,
     CONF_DIAPERS_NOTE,
     CONF_DIAPERS_CONFIRM_ENABLED,
+    CONF_ECOCENTRO_MODE,
+    CONF_ECOCENTRO_SHOW,
+    CONF_ECOCENTRO_PRIMARY,
+    CONF_ECOCENTRO_CHANGE_NOTIFY_ENABLED,
+    CONF_ECOCENTRO_MANUAL_NAME,
+    CONF_ECOCENTRO_MANUAL_ADDRESS,
+    CONF_ECOCENTRO_MANUAL_SCHEDULE,
+    CONF_ECOCENTRO_MANUAL_NOTE,
 )
 
 # Pagine con l'elenco dei calendari annuali: Gespa (nuova, dal

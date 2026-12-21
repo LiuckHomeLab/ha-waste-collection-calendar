@@ -33,6 +33,14 @@ from .const import (
     CONF_DIAPERS_ENABLED,
     CONF_DIAPERS_NOTE,
     CONF_DIAPERS_TYPES,
+    CONF_ECOCENTRO_SHOW,
+    CONF_ECOCENTRO_PRIMARY,
+    CONF_ECOCENTRO_MODE,
+    CONF_ECOCENTRO_MANUAL_SCHEDULE,
+    CONF_ECOCENTRO_MANUAL_NOTE,
+    CONF_ECOCENTRO_MANUAL_NAME,
+    CONF_ECOCENTRO_MANUAL_ADDRESS,
+    CONF_ECOCENTRO_CHANGE_NOTIFY_ENABLED,
     CONF_NOTIFY_ENABLED,
     CONF_NOTIFY_TARGETS,
     CONF_NOTIFY_TIME,
@@ -79,7 +87,7 @@ PLATFORMS = [
 ]
 
 CARD_URL = "/serit_rifiuti/serit-rifiuti-card.js"
-CARD_VERSION = "1.7.0"
+CARD_VERSION = "1.8.0"
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -164,6 +172,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         diapers_confirm_enabled=bool(
             _entry_option(entry, CONF_DIAPERS_CONFIRM_ENABLED, True)
         ),
+        ecocentro_mode=_entry_option(entry, CONF_ECOCENTRO_MODE, "auto"),
+        ecocentro_show=bool(_entry_option(entry, CONF_ECOCENTRO_SHOW, True)),
+        ecocentro_primary=_entry_option(entry, CONF_ECOCENTRO_PRIMARY, "") or "",
+        ecocentro_change_alerts=bool(_entry_option(
+            entry, CONF_ECOCENTRO_CHANGE_NOTIFY_ENABLED, True
+        )),
+        ecocentro_manual_name=_entry_option(
+            entry, CONF_ECOCENTRO_MANUAL_NAME, ""
+        ) or "",
+        ecocentro_manual_address=_entry_option(
+            entry, CONF_ECOCENTRO_MANUAL_ADDRESS, ""
+        ) or "",
+        ecocentro_manual_schedule=_entry_option(
+            entry, CONF_ECOCENTRO_MANUAL_SCHEDULE, ""
+        ) or "",
+        ecocentro_manual_note=_entry_option(
+            entry, CONF_ECOCENTRO_MANUAL_NOTE, ""
+        ) or "",
     )
 
     async def _async_clear_bin_notification(

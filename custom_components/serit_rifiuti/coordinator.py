@@ -43,6 +43,7 @@ from .confirmation import (
     reminders_due,
 )
 from .const import DEFAULT_BIN_OUT_TYPES, DEFAULT_BIN_RETURN_TYPES, DOMAIN, TYPE_MAP
+from .ecocentri import ecocentri_change_lines, manual_center, parse_ecocentri
 from .ics import build_ics, count_events, ics_filename
 from .parser import ZONA_UNICA, parse_pdf, validate_parsed, year_from_url
 
@@ -79,6 +80,14 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         diapers_types: list[str] | None = None,
         diapers_note: str = "",
         diapers_confirm_enabled: bool = True,
+        ecocentro_mode: str = "auto",
+        ecocentro_show: bool = True,
+        ecocentro_primary: str = "",
+        ecocentro_change_alerts: bool = True,
+        ecocentro_manual_name: str = "",
+        ecocentro_manual_address: str = "",
+        ecocentro_manual_schedule: str = "",
+        ecocentro_manual_note: str = "",
     ) -> None:
         super().__init__(
             hass,
@@ -112,6 +121,21 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.diapers_types = normalize_bin_types(diapers_types, [])
         self.diapers_note = str(diapers_note or "").strip()
         self.diapers_confirm_enabled = bool(diapers_confirm_enabled)
+        # Ecocentro: automatico dal PDF di default, manuale vince sempre.
+        self.ecocentro_mode = (
+            ecocentro_mode if ecocentro_mode in ("auto", "manual") else "auto"
+        )
+        self.ecocentro_show = bool(ecocentro_show)
+        self.ecocentro_primary = str(ecocentro_primary or "").strip()
+        self.ecocentro_change_alerts = bool(ecocentro_change_alerts)
+        self.ecocentro_manual_name = str(ecocentro_manual_name or "").strip()
+        self.ecocentro_manual_address = str(
+            ecocentro_manual_address or ""
+        ).strip()
+        self.ecocentro_manual_schedule = str(
+            ecocentro_manual_schedule or ""
+        ).strip()
+        self.ecocentro_manual_note = str(ecocentro_manual_note or "").strip()
         self._bin_store: Store = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.bidone.{store_key}"
         )
@@ -182,7 +206,9 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         pending = self._cache.get("pending_calendar_change")
         if not pending:
             return False
-        if not self.calendar_change_alerts:
+        if not self.calendar_change_alerts and not pending.get(
+            "ecocentro_changes"
+        ):
             self._cache.pop("pending_calendar_change", None)
             await self._store.async_save(self._cache)
             return False
@@ -230,8 +256,11 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 response.raise_for_status()
                 pdf_bytes = await response.read()
             year = year_from_url(url) or dt_util.now().year
-            days = await self.hass.async_add_executor_job(
-                parse_pdf, pdf_bytes, year
+            days, ecocentri = await self.hass.async_add_executor_job(
+                lambda: (
+                    parse_pdf(pdf_bytes, year),
+                    parse_ecocentri(pdf_bytes, self.comune),
+                )
             )
             # Valida prima di toccare la cache: anno completo, zona
             # giusta, raccolte plausibili. Se il template Gespa
@@ -290,6 +319,41 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "future invariate: nessun avviso",
                 url,
             )
+        old_ecocentri = old_cache.get("ecocentri") or []
+        ecocentro_recognized = bool(ecocentri)
+        if not ecocentri and same_calendar:
+            # Formato cambiato: restano gli ultimi orari validi.
+            ecocentri = old_ecocentri
+        if self.ecocentro_mode == "auto" and self.ecocentro_show:
+            if ecocentro_recognized:
+                ir.async_delete_issue(
+                    self.hass, DOMAIN, "ecocentro_non_riconosciuto"
+                )
+            else:
+                ir.async_create_issue(
+                    self.hass,
+                    DOMAIN,
+                    "ecocentro_non_riconosciuto",
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.WARNING,
+                    translation_key="ecocentro_non_riconosciuto",
+                    translation_placeholders={"calendario": self.calendario},
+                )
+        else:
+            ir.async_delete_issue(
+                self.hass, DOMAIN, "ecocentro_non_riconosciuto"
+            )
+        ecocentro_changes = (
+            ecocentri_change_lines(old_ecocentri, ecocentri)
+            if (
+                self.ecocentro_change_alerts
+                and self.ecocentro_mode == "auto"
+                and same_calendar
+                and old_ecocentri
+                and ecocentro_recognized
+            )
+            else []
+        )
         merged: dict[str, Any] = {}
         if self._cache:
             merged.update(self._cache.get("days", {}))
@@ -308,27 +372,44 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "year": year,
             "pdf_sha256": pdf_sha256,
             "identity": identity,
+            "ecocentri": ecocentri,
+            "ecocentri_recognized": ecocentro_recognized,
+            "ecocentri_updated_at": (
+                dt_util.now().isoformat(timespec="seconds")
+                if ecocentro_recognized
+                else old_cache.get("ecocentri_updated_at")
+            ),
         }
         pending = (
             old_cache.get("pending_calendar_change")
-            if self.calendar_change_alerts and same_calendar
+            if same_calendar
+            and (self.calendar_change_alerts or self.ecocentro_change_alerts)
             else None
         )
-        if changes:
+        if changes or ecocentro_changes:
             merged_changes = merge_changes(
-                (pending or {}).get("changes", []), changes
+                (pending or {}).get("changes", []),
+                changes if self.calendar_change_alerts else [],
             )
+            merged_ecocentro = list(dict.fromkeys([
+                *(pending or {}).get("ecocentro_changes", []),
+                *ecocentro_changes,
+            ]))
             pending = (
                 {
-                    "id": change_fingerprint(merged_changes),
+                    "id": change_fingerprint({
+                        "changes": merged_changes,
+                        "ecocentro_changes": merged_ecocentro,
+                    }),
                     "changes": merged_changes,
+                    "ecocentro_changes": merged_ecocentro,
                     "source_url": url,
                     "year": year,
                     "detected_at": dt_util.now().isoformat(
                         timespec="seconds"
                     ),
                 }
-                if merged_changes
+                if merged_changes or merged_ecocentro
                 else None
             )
         if pending:
@@ -339,8 +420,9 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if pending:
             _LOGGER.info(
                 "Calendario rifiuti cambiato: %d date future "
-                "modificate (%s)",
+                "modificate, %d cambiamenti ecocentro (%s)",
                 len(pending.get("changes", [])),
+                len(pending.get("ecocentro_changes", [])),
                 url,
             )
             await self.async_deliver_pending_calendar_change()
@@ -452,6 +534,47 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             uid_scope=self.entry_id,
         )
         return text, ics_filename(self.device_name), count_events(text)
+
+    def ecocentri_state(self) -> dict[str, Any]:
+        """Orari ecocentro per card: manuale vince, poi PDF/cache."""
+        if not self.ecocentro_show:
+            return {"show": False, "centers": []}
+        data = self.data or {}
+        if self.ecocentro_mode == "manual":
+            try:
+                centers = [manual_center(
+                    self.ecocentro_manual_name,
+                    self.ecocentro_manual_address,
+                    self.ecocentro_manual_schedule,
+                    self.ecocentro_manual_note,
+                )]
+            except ValueError:
+                centers = []
+            return {
+                "show": bool(centers),
+                "mode": "manual",
+                "recognized": bool(centers),
+                "centers": centers,
+                "primary": self.ecocentro_primary,
+                "source_url": None,
+                "year": None,
+                "updated_at": None,
+            }
+        centers = list(data.get("ecocentri") or [])
+        if self.ecocentro_primary:
+            centers.sort(
+                key=lambda c: c.get("name") != self.ecocentro_primary
+            )
+        return {
+            "show": bool(centers),
+            "mode": "auto",
+            "recognized": bool(data.get("ecocentri_recognized")),
+            "centers": centers,
+            "primary": self.ecocentro_primary,
+            "source_url": data.get("source_url") or self.source_url,
+            "year": data.get("year"),
+            "updated_at": data.get("ecocentri_updated_at"),
+        }
 
     # -- conferma bidone fuori/ritirato -------------------------------
 

@@ -45,7 +45,8 @@
           "notify": "Evening notification (time and recipients)",
           "bidone": "Bin confirmation (out/retrieval reminders)",
           "pannolini": "Diapers (optional reminder)",
-          "calendario": "Calendar and zone"
+          "calendario": "Calendar and zone",
+          "ecocentro": "🏭 Recycling centre (opening hours)"
         }
       },
       "calendario": {
@@ -97,18 +98,37 @@
           "diapers_note": "Bag note (optional)",
           "diapers_confirm_enabled": "Separate “out” confirmation"
         }
+      },
+      "ecocentro": {
+        "title": "🏭 Recycling centre",
+        "description": "Opening hours read from the last page of the PDF already used for collections, shown only in the upcoming-collections modal as a collapsible section closed by default. If the format is not recognised with certainty, the last valid hours stay and a Repairs warning appears. Manual hours always win: example “Tue, Thu 14:00-17:00; Sat 09:00-12:00, 14:00-17:00” (Italian day names/abbreviations).",
+        "data": {
+          "ecocentro_mode": "Hours source",
+          "ecocentro_show": "Show in collections modal",
+          "ecocentro_primary": "Main centre (exact name, optional)",
+          "ecocentro_change_notify_enabled": "Notify when hours change",
+          "ecocentro_manual_name": "Centre name (manual)",
+          "ecocentro_manual_address": "Address (manual, optional)",
+          "ecocentro_manual_schedule": "Manual hours",
+          "ecocentro_manual_note": "Note (manual, optional)"
+        }
       }
     },
     "error": {
       "notify_targets_required": "Choose at least one notification recipient, or disable the notification.",
       "bin_targets_required": "Choose at least one recipient for the bin reminders, or disable them.",
-      "diapers_types_required": "Choose at least one collection you can put diapers out with, or turn the reminder off."
+      "diapers_types_required": "Choose at least one collection you can put diapers out with, or turn the reminder off.",
+      "ecocentro_manual_invalid": "Invalid manual hours. Example: Mar, Gio 14:00-17:00; Sab 09:00-12:00, 14:00-17:00."
     }
   },
   "issues": {
     "calendario_non_leggibile": {
       "title": "Waste calendar unreadable",
       "description": "The {calendario} calendar can no longer be read ({errore}). The PDF format may have changed: an integration update is needed. Cached data is used meanwhile, if available."
+    },
+    "ecocentro_non_riconosciuto": {
+      "title": "Recycling centre hours not recognised",
+      "description": "Recycling centre hours in the {calendario} calendar were not recognised with certainty. The last valid hours remain shown if available; alternatively set manual hours in the Ecocentro options."
     }
   },
   "services": {

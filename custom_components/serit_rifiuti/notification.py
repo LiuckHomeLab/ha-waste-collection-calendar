@@ -297,11 +297,12 @@ async def async_send_calendar_change(
     True se almeno un canale ha accettato l'avviso.
     """
     changes = pending.get("changes") or []
-    if not changes:
+    if not changes and not pending.get("ecocentro_changes"):
         return True
     place = coordinator.device_name.removeprefix("Raccolta rifiuti ")
     title, message, full_message = build_calendar_change_notification(
-        place, changes, pending.get("source_url")
+        place, changes, pending.get("source_url"),
+        pending.get("ecocentro_changes"),
     )
     delivered = False
     if targets:

@@ -33,6 +33,14 @@ from .const import (
     CONF_DIAPERS_ENABLED,
     CONF_DIAPERS_NOTE,
     CONF_DIAPERS_TYPES,
+    CONF_ECOCENTRO_SHOW,
+    CONF_ECOCENTRO_PRIMARY,
+    CONF_ECOCENTRO_MODE,
+    CONF_ECOCENTRO_MANUAL_SCHEDULE,
+    CONF_ECOCENTRO_MANUAL_NOTE,
+    CONF_ECOCENTRO_MANUAL_NAME,
+    CONF_ECOCENTRO_MANUAL_ADDRESS,
+    CONF_ECOCENTRO_CHANGE_NOTIFY_ENABLED,
     CONF_NOTIFY_ENABLED,
     CONF_NOTIFY_TARGETS,
     CONF_NOTIFY_TIME,
@@ -52,6 +60,7 @@ from .const import (
     TYPE_ICONS,
     WASTE_TYPES,
 )
+from .ecocentri import manual_center
 from .events import (
     effective_option,
     form_value,
@@ -127,6 +136,14 @@ def _option_defaults() -> dict[str, Any]:
         CONF_DIAPERS_TYPES: [],
         CONF_DIAPERS_NOTE: "",
         CONF_DIAPERS_CONFIRM_ENABLED: True,
+        CONF_ECOCENTRO_MODE: "auto",
+        CONF_ECOCENTRO_SHOW: True,
+        CONF_ECOCENTRO_PRIMARY: "",
+        CONF_ECOCENTRO_CHANGE_NOTIFY_ENABLED: True,
+        CONF_ECOCENTRO_MANUAL_NAME: "",
+        CONF_ECOCENTRO_MANUAL_ADDRESS: "",
+        CONF_ECOCENTRO_MANUAL_SCHEDULE: "",
+        CONF_ECOCENTRO_MANUAL_NOTE: "",
     }
 
 
@@ -242,6 +259,84 @@ def _diapers_error(user_input: dict[str, Any]) -> str | None:
         CONF_DIAPERS_TYPES
     ):
         return "diapers_types_required"
+    return None
+
+
+def _ecocentro_schema(values: dict[str, Any]) -> vol.Schema:
+    return vol.Schema({
+        vol.Required(
+            CONF_ECOCENTRO_MODE,
+            default=values.get(CONF_ECOCENTRO_MODE, "auto"),
+        ): selector.SelectSelector(selector.SelectSelectorConfig(
+            options=[
+                selector.SelectOptionDict(value="auto", label="Automatico dal PDF"),
+                selector.SelectOptionDict(value="manual", label="Manuale"),
+            ],
+            mode=selector.SelectSelectorMode.LIST,
+        )),
+        vol.Required(
+            CONF_ECOCENTRO_SHOW,
+            default=bool(values.get(CONF_ECOCENTRO_SHOW, True)),
+        ): selector.BooleanSelector(),
+        vol.Optional(
+            CONF_ECOCENTRO_PRIMARY,
+            default=values.get(CONF_ECOCENTRO_PRIMARY, ""),
+        ): selector.TextSelector(),
+        vol.Required(
+            CONF_ECOCENTRO_CHANGE_NOTIFY_ENABLED,
+            default=bool(values.get(
+                CONF_ECOCENTRO_CHANGE_NOTIFY_ENABLED, True)),
+        ): selector.BooleanSelector(),
+        vol.Optional(
+            CONF_ECOCENTRO_MANUAL_NAME,
+            default=values.get(CONF_ECOCENTRO_MANUAL_NAME, ""),
+        ): selector.TextSelector(),
+        vol.Optional(
+            CONF_ECOCENTRO_MANUAL_ADDRESS,
+            default=values.get(CONF_ECOCENTRO_MANUAL_ADDRESS, ""),
+        ): selector.TextSelector(),
+        vol.Optional(
+            CONF_ECOCENTRO_MANUAL_SCHEDULE,
+            default=values.get(CONF_ECOCENTRO_MANUAL_SCHEDULE, ""),
+        ): selector.TextSelector(),
+        vol.Optional(
+            CONF_ECOCENTRO_MANUAL_NOTE,
+            default=values.get(CONF_ECOCENTRO_MANUAL_NOTE, ""),
+        ): selector.TextSelector(),
+    })
+
+
+def _ecocentro_data(user_input: dict[str, Any]) -> dict[str, Any]:
+    return {
+        CONF_ECOCENTRO_MODE: user_input.get(CONF_ECOCENTRO_MODE, "auto"),
+        CONF_ECOCENTRO_SHOW: bool(user_input.get(CONF_ECOCENTRO_SHOW, True)),
+        CONF_ECOCENTRO_PRIMARY: str(
+            user_input.get(CONF_ECOCENTRO_PRIMARY) or "").strip(),
+        CONF_ECOCENTRO_CHANGE_NOTIFY_ENABLED: bool(user_input.get(
+            CONF_ECOCENTRO_CHANGE_NOTIFY_ENABLED, True)),
+        CONF_ECOCENTRO_MANUAL_NAME: str(
+            user_input.get(CONF_ECOCENTRO_MANUAL_NAME) or "").strip(),
+        CONF_ECOCENTRO_MANUAL_ADDRESS: str(
+            user_input.get(CONF_ECOCENTRO_MANUAL_ADDRESS) or "").strip(),
+        CONF_ECOCENTRO_MANUAL_SCHEDULE: str(
+            user_input.get(CONF_ECOCENTRO_MANUAL_SCHEDULE) or "").strip(),
+        CONF_ECOCENTRO_MANUAL_NOTE: str(
+            user_input.get(CONF_ECOCENTRO_MANUAL_NOTE) or "").strip(),
+    }
+
+
+def _ecocentro_error(data: dict[str, Any]) -> str | None:
+    if data[CONF_ECOCENTRO_MODE] != "manual":
+        return None
+    try:
+        manual_center(
+            data[CONF_ECOCENTRO_MANUAL_NAME],
+            data[CONF_ECOCENTRO_MANUAL_ADDRESS],
+            data[CONF_ECOCENTRO_MANUAL_SCHEDULE],
+            data[CONF_ECOCENTRO_MANUAL_NOTE],
+        )
+    except ValueError:
+        return "ecocentro_manual_invalid"
     return None
 
 
@@ -530,7 +625,7 @@ class SeritRifiutiOptionsFlow(_SeritFlowMixin, config_entries.OptionsFlow):
         # Menu: l'orario promemoria si cambia da solo, senza riscaricare
         # il PDF; calendario/zona restano un percorso separato.
         return self.async_show_menu(
-            step_id="init", menu_options=["notify", "bidone", "pannolini", "calendario"]
+            step_id="init", menu_options=["notify", "bidone", "pannolini", "ecocentro", "calendario"]
         )
 
     def _merged(self, section: dict[str, Any]) -> dict[str, Any]:
@@ -712,5 +807,30 @@ class SeritRifiutiOptionsFlow(_SeritFlowMixin, config_entries.OptionsFlow):
                     self._current(CONF_DIAPERS_CONFIRM_ENABLED, True),
                 ),
             ),
+            errors=errors,
+        )
+
+
+    async def async_step_ecocentro(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        errors: dict[str, str] = {}
+        values = {
+            key: self._current(key, default)
+            for key, default in _option_defaults().items()
+            if key.startswith("ecocentro_")
+        }
+        if user_input is not None:
+            data = _ecocentro_data(user_input)
+            error = _ecocentro_error(data)
+            if error is None:
+                return self.async_create_entry(
+                    title="", data=self._merged(data)
+                )
+            errors["base"] = error
+            values.update(data)
+        return self.async_show_form(
+            step_id="ecocentro",
+            data_schema=_ecocentro_schema(values),
             errors=errors,
         )
