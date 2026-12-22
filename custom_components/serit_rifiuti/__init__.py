@@ -87,7 +87,7 @@ PLATFORMS = [
 ]
 
 CARD_URL = "/serit_rifiuti/serit-rifiuti-card.js"
-CARD_VERSION = "1.8.0"
+CARD_VERSION = "1.8.1"
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 

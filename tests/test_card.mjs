@@ -227,7 +227,7 @@ base["button.bidone_segna_fuori"].state = "2026-12-19T20:00:00+01:00";
   assert.match(html, /Stasera porta fuori: 🧴 Plastica {2}📄 Carta {2}🍌 Umido/);
   assert.match(html, /chip warn">Da confermare fuori</);
   assert.equal(html.match(/Plastica/g).length, 1, "tipi una sola volta");
-  assert.match(html, /border-radius: 24px/);
+  assert.match(html, /border-radius: 18px/);
   assert.deepEqual(buttons.map((b) => b.label), ["Segna fuori"]);
   await buttons[0].click();
   assert.deepEqual(calls, [

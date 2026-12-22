@@ -36,7 +36,7 @@
 // serit_rifiuti.segna_bidone_fuori / segna_bidone_ritirato /
 // annulla_conferma_bidone.
 
-const CARD_VERSION = "1.8.0";
+const CARD_VERSION = "1.8.1";
 
 const ICONE = {
   plastica: "🧴",
@@ -482,7 +482,7 @@ class WasteCollectionCalendarCard extends HTMLElement {
       <section class="modal" role="dialog" aria-modal="true" aria-labelledby="waste-modal-title">
         <div class="handle"></div>
         <div class="mhead">
-          <div class="micon"><svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="wcc-grad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0091c9"/><stop offset="1" stop-color="#673ab7"/></linearGradient></defs><path d="M40 35 Q50 24 60 35" fill="none" stroke="url(#wcc-grad)" stroke-width="9.5" stroke-linecap="round"/><path d="M19 37 H81" fill="none" stroke="#f5b301" stroke-width="9" stroke-linecap="round"/><path d="M28 47 L33 84 H67 L72 47" fill="none" stroke="url(#wcc-grad)" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 58 V72" fill="none" stroke="url(#wcc-grad)" stroke-width="8" opacity=".55" stroke-linecap="round"/><path d="M58 58 V72" fill="none" stroke="url(#wcc-grad)" stroke-width="8" opacity=".55" stroke-linecap="round"/></svg></div>
+          <div class="micon"><svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="wcc-grad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1f4e5f"/><stop offset="1" stop-color="#4b3f6e"/></linearGradient></defs><path d="M40 35 Q50 24 60 35" fill="none" stroke="url(#wcc-grad)" stroke-width="9.5" stroke-linecap="round"/><path d="M19 37 H81" fill="none" stroke="#f5b301" stroke-width="9" stroke-linecap="round"/><path d="M28 47 L33 84 H67 L72 47" fill="none" stroke="url(#wcc-grad)" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 58 V72" fill="none" stroke="url(#wcc-grad)" stroke-width="8" opacity=".55" stroke-linecap="round"/><path d="M58 58 V72" fill="none" stroke="url(#wcc-grad)" stroke-width="8" opacity=".55" stroke-linecap="round"/></svg></div>
           <div><h2 id="waste-modal-title">Prossime raccolte</h2>
           <p>${escapeHtml(luogo ? `${luogo} · da portare fuori la sera prima` : "Da portare fuori la sera prima")}</p></div>
           <button type="button" class="x" data-close aria-label="Chiudi">×</button>
@@ -682,15 +682,16 @@ class WasteCollectionCalendarCard extends HTMLElement {
     const html = `
       <style>
         ha-card {
-          padding: 12px 16px; border-radius: 24px; overflow: hidden;
+          padding: 12px 16px; border-radius: 18px; overflow: hidden;
+          border: 1px solid var(--divider-color, rgba(255,255,255,.09));
           box-sizing: border-box; user-select: none; -webkit-user-select: none;
           touch-action: manipulation; transition: transform .15s, border-color .15s;
         }
-        ha-card.pressing { transform: scale(.985); border-color: var(--success-color, #4caf50); }
+        ha-card.pressing { transform: scale(.985); border-color: var(--success-color, #34d399); }
         .row { display: flex; align-items: center; gap: 14px; }
         .icon {
           --mdc-icon-size: 40px;
-          color: ${active ? "var(--success-color, #4caf50)" : "var(--disabled-text-color, #9e9e9e)"};
+          color: ${active ? "var(--success-color, #34d399)" : "var(--disabled-text-color, #7d838a)"};
           flex: 0 0 auto;
         }
         .texts { min-width: 0; }
@@ -712,19 +713,19 @@ class WasteCollectionCalendarCard extends HTMLElement {
           padding: 2px 10px; font-size: 12px; font-weight: 700;
         }
         .chip.warn {
-          background: rgba(255, 152, 0, 0.22);
-          background: color-mix(in srgb, var(--warning-color, #ff9800) 22%, transparent);
-          color: var(--warning-color, #ffb74d);
+          background: rgba(251, 191, 36, 0.16);
+          background: color-mix(in srgb, var(--warning-color, #fbbf24) 16%, transparent);
+          color: var(--warning-color, #fbbf24);
         }
         .chip.ok {
-          background: rgba(76, 175, 80, 0.22);
-          background: color-mix(in srgb, var(--success-color, #4caf50) 22%, transparent);
-          color: var(--success-color, #81c784);
+          background: rgba(52, 211, 153, 0.16);
+          background: color-mix(in srgb, var(--success-color, #34d399) 16%, transparent);
+          color: var(--success-color, #34d399);
         }
         .chip.done {
-          background: rgba(144, 164, 174, 0.22);
-          background: color-mix(in srgb, var(--secondary-text-color, #90a4ae) 22%, transparent);
-          color: var(--secondary-text-color, #90a4ae);
+          background: rgba(168, 173, 179, 0.16);
+          background: color-mix(in srgb, var(--secondary-text-color, #a8adb3) 16%, transparent);
+          color: var(--secondary-text-color, #a8adb3);
         }
         .actions { display: flex; gap: 8px; margin-top: 10px; }
         .actions button {
@@ -733,16 +734,16 @@ class WasteCollectionCalendarCard extends HTMLElement {
           font-family: inherit;
         }
         .actions button.primary {
-          background: var(--success-color, #4caf50); color: #fff;
+          background: var(--success-color, #34d399); color: #fff;
         }
         .actions button.ghost {
-          background: var(--secondary-background-color, #2c2c2e);
+          background: var(--secondary-background-color, #232527);
           color: var(--primary-text-color);
         }
         .actions button:disabled { opacity: 0.55; cursor: default; }
         .pan {
-          margin-top: 12px; background: var(--secondary-background-color, #232a33);
-          border: 1px solid var(--divider-color, #39434f);
+          margin-top: 12px; background: var(--secondary-background-color, #232527);
+          border: 1px solid var(--divider-color, rgba(255,255,255,.09));
           border-radius: 18px; padding: 12px 14px;
         }
         .prow { display: flex; align-items: center; gap: 12px; }
@@ -755,11 +756,11 @@ class WasteCollectionCalendarCard extends HTMLElement {
         .ptitle { font-weight: 700; font-size: 15px; color: var(--primary-text-color); }
         .psub { color: var(--secondary-text-color); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
         .pbtn {
-          margin-left: auto; border: 0; border-radius: 12px; padding: 10px 14px;
+          margin-left: auto; border: 0; border-radius: 14px; padding: 10px 14px;
           background: #f5b301; color: #111; font: inherit; font-weight: 700;
           cursor: pointer; flex: 0 0 auto;
         }
-        .pbtn.done { background: rgba(76,175,80,.22); color: var(--success-color, #81c784); }
+        .pbtn.done { background: rgba(52,211,153,.16); color: var(--success-color, #34d399); }
         .pbtn:disabled { opacity: 0.55; cursor: default; }
         .scrim {
           position: fixed; inset: 0; z-index: 999; background: rgba(0,0,0,.68);
@@ -767,12 +768,12 @@ class WasteCollectionCalendarCard extends HTMLElement {
         }
         .modal {
           width: min(560px, 100%); max-height: 88dvh; overflow: auto;
-          background: var(--card-background-color, #1b2027);
-          color: var(--primary-text-color); border-top: 1px solid var(--divider-color, #39434f);
-          border-radius: 28px 28px 0 0; padding: 10px 16px 18px;
+          background: var(--card-background-color, #1b1c1e);
+          color: var(--primary-text-color); border-top: 1px solid var(--divider-color, rgba(255,255,255,.09));
+          border-radius: 18px 18px 0 0; padding: 10px 16px 18px;
           box-shadow: 0 -18px 44px rgba(0,0,0,.55); box-sizing: border-box;
         }
-        .handle { width: 44px; height: 5px; border-radius: 99px; background: var(--disabled-text-color, #4a545f); margin: 2px auto 14px; }
+        .handle { width: 44px; height: 5px; border-radius: 99px; background: var(--disabled-text-color, #7d838a); margin: 2px auto 14px; }
         .mhead { display: flex; align-items: flex-start; gap: 12px; }
         .micon {
           width: 42px; height: 42px; border-radius: 14px; flex: 0 0 auto;
@@ -784,7 +785,7 @@ class WasteCollectionCalendarCard extends HTMLElement {
         .mhead p { color: var(--secondary-text-color); font-size: 13px; margin: 3px 0 0; }
         .x {
           margin-left: auto; width: 38px; height: 38px; border: 0; border-radius: 50%;
-          background: var(--secondary-background-color, #2a313b);
+          background: var(--secondary-background-color, #232527);
           color: var(--primary-text-color); font-size: 22px; cursor: pointer; flex: 0 0 auto;
         }
         .week {
@@ -793,14 +794,14 @@ class WasteCollectionCalendarCard extends HTMLElement {
         }
         .event {
           display: flex; gap: 13px; align-items: center;
-          background: var(--secondary-background-color, #232932);
-          border: 1px solid var(--divider-color, #303844);
+          background: var(--secondary-background-color, #232527);
+          border: 1px solid var(--divider-color, rgba(255,255,255,.09));
           border-radius: 18px; padding: 13px; margin-top: 9px;
         }
-        .event.next { border-color: var(--warning-color, #8a6420); }
+        .event.next { border-color: var(--warning-color, #fbbf24); }
         .date {
           width: 58px; flex: 0 0 auto; text-align: center;
-          background: var(--card-background-color, #171c22);
+          background: var(--card-background-color, #1b1c1e);
           border-radius: 14px; padding: 8px 4px;
         }
         .date b { display: block; font-size: 20px; line-height: 1; }
@@ -809,34 +810,34 @@ class WasteCollectionCalendarCard extends HTMLElement {
         .when { font-size: 13px; color: var(--secondary-text-color); }
         .types { font-size: 16px; font-weight: 740; margin-top: 2px; line-height: 1.3; }
         .state { display: inline-block; margin-top: 7px; border-radius: 999px; padding: 3px 9px; font-size: 12px; font-weight: 750; }
-        .state.pending { background: rgba(255,152,0,.22); color: var(--warning-color, #ffb74d); }
-        .state.future { background: rgba(144,164,174,.22); color: var(--secondary-text-color, #b9c7d6); }
-        .state.ok { background: rgba(76,175,80,.22); color: var(--success-color, #81c784); }
+        .state.pending { background: rgba(251,191,36,.16); color: var(--warning-color, #fbbf24); }
+        .state.future { background: rgba(168,173,179,.16); color: var(--secondary-text-color, #a8adb3); }
+        .state.ok { background: rgba(52,211,153,.16); color: var(--success-color, #34d399); }
         .notice {
-          margin-top: 16px; background: rgba(76,175,80,.12);
-          border: 1px solid rgba(76,175,80,.35); color: var(--primary-text-color);
-          border-radius: 16px; padding: 12px 13px; font-size: 13px; line-height: 1.4;
+          margin-top: 16px; background: rgba(52,211,153,.10);
+          border: 1px solid rgba(52,211,153,.35); color: var(--primary-text-color);
+          border-radius: 14px; padding: 12px 13px; font-size: 13px; line-height: 1.4;
         }
         .empty { color: var(--secondary-text-color); padding: 22px 4px 8px; }
-        .eco { margin-top: 22px; border: 1px solid var(--divider-color, #303844); border-radius: 18px; background: var(--secondary-background-color, #20262f); overflow: hidden; }
+        .eco { margin-top: 22px; border: 1px solid var(--divider-color, rgba(255,255,255,.09)); border-radius: 18px; background: var(--secondary-background-color, #232527); overflow: hidden; }
         .ecohead { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; background: none; border: 0; color: var(--primary-text-color); font: inherit; padding: 14px; cursor: pointer; box-sizing: border-box; }
         .ecogrow { flex: 1; min-width: 0; }
         .econame { display: block; font-weight: 760; font-size: 15px; overflow-wrap: anywhere; }
         .ecohint { display: block; color: var(--secondary-text-color); font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }
         .ecochev { color: var(--secondary-text-color); font-size: 18px; transition: transform .2s; flex: 0 0 auto; }
         .eco.open .ecochev { transform: rotate(90deg); }
-        .ecobody { padding: 0 14px 14px; border-top: 1px solid var(--divider-color, #2d343f); }
+        .ecobody { padding: 0 14px 14px; border-top: 1px solid var(--divider-color, rgba(255,255,255,.09)); }
         .ecosub { color: var(--secondary-text-color); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
         .ecoseason { color: var(--secondary-text-color); font-size: 12px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; margin: 18px 2px 4px; }
-        .ecoday { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--card-background-color, #232932); border: 1px solid var(--divider-color, #303844); margin-top: 8px; font-size: 14px; }
-        .ecoday.today { border-color: var(--warning-color, #8a6420); }
+        .ecoday { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--card-background-color, #1b1c1e); border: 1px solid var(--divider-color, rgba(255,255,255,.09)); margin-top: 8px; font-size: 14px; }
+        .ecoday.today { border-color: var(--warning-color, #fbbf24); }
         .ecoday span:last-child { color: var(--secondary-text-color); text-align: right; }
         .ecoday .off { opacity: .75; }
         .ecosource { color: var(--secondary-text-color); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
-        .ecosource a { color: var(--primary-color, #55c7ee); }
+        .ecosource a { color: var(--primary-color, #6fa8bb); }
         .close {
-          width: 100%; border: 1px solid var(--divider-color, #3a4656); border-radius: 15px;
-          padding: 13px; margin-top: 16px; background: var(--secondary-background-color, #26313d);
+          width: 100%; border: 1px solid var(--divider-color, rgba(255,255,255,.09)); border-radius: 14px;
+          padding: 13px; margin-top: 16px; background: var(--secondary-background-color, #232527);
           color: var(--primary-text-color); font: inherit; font-weight: 760; cursor: pointer;
         }
       </style>
@@ -939,10 +940,11 @@ class WasteCollectionCalendarCardEditor extends HTMLElement {
         label { font-size: 14px; color: var(--primary-text-color); }
         input {
           width: 100%; box-sizing: border-box; padding: 10px;
-          border: 1px solid var(--divider-color, #ccc); border-radius: 8px;
-          background: var(--card-background-color, #fff);
+          border: 1px solid var(--divider-color, rgba(255,255,255,.09)); border-radius: 12px; outline: none;
+          background: var(--card-background-color, #141516);
           color: var(--primary-text-color); font: inherit;
         }
+        input:focus { border-color: #4a7d8f; }
         .note { font-size: 13px; color: var(--secondary-text-color); margin: 0; }
       </style>
       <div id="form"></div>
