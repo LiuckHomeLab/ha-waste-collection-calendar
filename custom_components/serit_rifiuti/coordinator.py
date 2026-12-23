@@ -45,7 +45,12 @@ from .confirmation import (
 from .const import DEFAULT_BIN_OUT_TYPES, DEFAULT_BIN_RETURN_TYPES, DOMAIN, TYPE_MAP
 from .ecocentri import ecocentri_change_lines, manual_center, parse_ecocentri
 from .ics import build_ics, count_events, ics_filename
-from .parser import ZONA_UNICA, parse_pdf, validate_parsed, year_from_url
+from .parser import (
+    ZONA_UNICA,
+    parse_pdf_with_year,
+    validate_parsed,
+    year_from_url,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -227,12 +232,16 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._store.async_save(self._cache)
         return True
 
-    async def _async_discover_pdf_url(self) -> str:
-        """Trova il PDF del calendario scelto (Gespa, fallback Serit).
+    async def _async_discover_pdf_urls(self) -> list[str]:
+        """PDF del calendario scelto (Gespa, fallback Serit), per anno.
 
         L'etichetta salvata in configurazione viene cercata in modo
         tollerante (punteggiatura/accenti/wording cambiati), ma senza
-        mai indovinare tra comuni o zone diverse.
+        mai indovinare tra comuni o zone diverse. Restituisce tutti
+        gli anni trovati in ordine crescente: l'ultimo e' il
+        calendario vigente, i precedenti servono solo a coprire i
+        giorni restanti dell'anno in corso quando il nuovo calendario
+        viene pubblicato a dicembre.
         """
         session = async_get_clientsession(self.hass)
         catalog = await async_fetch_catalog(session)
@@ -244,28 +253,82 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 f"Calendario '{self.calendario}' non trovato sui siti "
                 "Gespa/Serit"
             )
-        # Se ci sono piu' anni, prendi il piu' recente.
         candidates.sort(key=lambda c: year_from_url(c.url) or 0)
-        return candidates[-1].url
+        urls: list[str] = []
+        for candidate in candidates:
+            if candidate.url not in urls:
+                urls.append(candidate.url)
+        return urls
+
+    async def _async_download_parse(
+        self, url: str
+    ) -> tuple[dict[str, Any], int, list[dict[str, Any]], bytes]:
+        """Scarica e parsa un PDF; l'anno dei titoli vince sul nome."""
+        session = async_get_clientsession(self.hass)
+        async with session.get(url) as response:
+            response.raise_for_status()
+            pdf_bytes = await response.read()
+        # Indicazione iniziale dal nome file/anno corrente; se i
+        # titoli dei mesi dichiarano un altro anno (nuovo calendario
+        # pubblicato a dicembre, es. "...-27.pdf") vince il contenuto
+        # e la validazione usa quell'anno.
+        year_hint = year_from_url(url) or dt_util.now().year
+        (days, year), ecocentri = await self.hass.async_add_executor_job(
+            lambda: (
+                parse_pdf_with_year(pdf_bytes, year_hint),
+                parse_ecocentri(pdf_bytes, self.comune),
+            )
+        )
+        validate_parsed(days, year, self.zona)
+        return days, year, ecocentri, pdf_bytes
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
-            url = self.pdf_url or await self._async_discover_pdf_url()
-            session = async_get_clientsession(self.hass)
-            async with session.get(url) as response:
-                response.raise_for_status()
-                pdf_bytes = await response.read()
-            year = year_from_url(url) or dt_util.now().year
-            days, ecocentri = await self.hass.async_add_executor_job(
-                lambda: (
-                    parse_pdf(pdf_bytes, year),
-                    parse_ecocentri(pdf_bytes, self.comune),
-                )
+            urls = (
+                [self.pdf_url]
+                if self.pdf_url
+                else await self._async_discover_pdf_urls()
             )
+            url = urls[-1]
             # Valida prima di toccare la cache: anno completo, zona
-            # giusta, raccolte plausibili. Se il template Gespa
-            # cambia ancora, qui scatta Repairs e resta la cache.
-            validate_parsed(days, year, self.zona)
+            # giusta, raccolte plausibili in ogni colonna. Se il
+            # template cambia ancora, qui scatta Repairs e resta la
+            # cache; un PDF vecchio leggibile non maschera il guasto
+            # del nuovo calendario.
+            days, year, ecocentri, pdf_bytes = (
+                await self._async_download_parse(url)
+            )
+            current_year = dt_util.now().year
+            if year < current_year:
+                raise ValueError(
+                    f"Calendario {self.calendario} fermo al {year}: "
+                    f"nuovo calendario {current_year} non pubblicato "
+                    "o non trovato nel catalogo"
+                )
+            if year > current_year and len(urls) > 1:
+                # Nuovo calendario pubblicato a dicembre: unisci il
+                # precedente per i giorni restanti dell'anno in
+                # corso (il nuovo vince sulle sovrapposizioni, es.
+                # anteprima di gennaio). Un vecchio PDF illeggibile
+                # non blocca il nuovo: resta la fusione con la cache.
+                older_days: dict[str, Any] = {}
+                for older_url in urls[:-1]:
+                    try:
+                        parsed, older_year, _eco, _bytes = (
+                            await self._async_download_parse(older_url)
+                        )
+                    except Exception as err:  # noqa: BLE001
+                        _LOGGER.warning(
+                            "Calendario precedente %s non leggibile "
+                            "(%s): uso solo il nuovo e la cache",
+                            older_url,
+                            err,
+                        )
+                        continue
+                    if older_year < year:
+                        older_days.update(parsed)
+                older_days.update(days)
+                days = older_days
         except Exception as err:  # noqa: BLE001 - fallback alla cache
             # Formato PDF cambiato o calendario sparito: segnala in
             # Repairs, cosi' non resta un guasto silenzioso.

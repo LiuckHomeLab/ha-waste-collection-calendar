@@ -34,12 +34,23 @@ Formato Valeggio sul Mincio (13 pagine: 1 informativa + 12 mesi):
   formato standard.
 
 Formato Gespa 2027 (Serit e' diventata Gespa dal 1 giugno 2026):
-- Template nuovo, verificato sul calendario Dolce' 2027 pubblicato
-  dal comune: pagine piu' alte, titolo "MESE ANNO", righe
-  "numero + giorno", raccolte al centro, contatti/mini-calendari a
-  destra. Riconosciuto dalla struttura, non da logo/nome/contatti:
-  un cambio di marchio da solo non lo rompe, un layout diverso
-  solleva ValueError e a monte restano cache + segnalazione Repairs.
+- Template nuovo, verificato sui calendari Dolce' 2027 (zona unica)
+  e Mozzecane Zona A/B 2027: pagine piu' alte, titolo "MESE ANNO",
+  righe "numero + giorno", raccolte al centro, contatti e
+  mini-calendari a destra. Con due zone le colonne sono piu' strette,
+  le intestazioni "ZONA A/B" stanno poco sotto il titolo e le
+  raccolte usano un corpo carattere piu' piccolo: il parser rileva
+  intestazioni e corpo dominante dalla struttura, senza confondere
+  la legenda in basso con una raccolta.
+- L'anno autorevole e' quello stampato nei titoli dei mesi, non il
+  nome file: Gespa puo' pubblicare "mozzecane-a-b-27.pdf" mentre
+  l'anno corrente e' ancora il 2026. Se i titoli non indicano un
+  anno in modo univoco si usa l'indicazione del chiamante (nome file
+  o anno corrente) e la validazione dei giorni della settimana
+  resta il controllo finale.
+- Riconosciuto dalla struttura, non da logo/nome/contatti: un cambio
+  di marchio da solo non lo rompe, un layout diverso solleva
+  ValueError e a monte restano cache + segnalazione Repairs.
 """
 
 from __future__ import annotations
@@ -47,6 +58,7 @@ from __future__ import annotations
 import datetime
 import io
 import re
+from collections import Counter
 
 import pdfplumber
 
@@ -66,14 +78,21 @@ def year_from_url(url: str) -> int | None:
     """Ricava l'anno dal nome del file PDF, es. ...-2027.pdf.
 
     Se il nome contiene piu' anni (es. "calendario-2026-2027.pdf")
-    vince il piu' recente; la cartella di upload non conta.
+    vince il piu' recente; la cartella di upload non conta. Gespa
+    usa anche la forma breve finale "...-27.pdf": viene letta come
+    2027 solo come indicazione per ordinare i candidati, perche'
+    l'anno definitivo lo dichiara il contenuto del PDF.
     """
-    years = re.findall(r"(20\d{2})", url.rsplit("/", 1)[-1])
-    return max(int(y) for y in years) if years else None
+    filename = url.rsplit("/", 1)[-1].split("?", 1)[0].lower()
+    years = re.findall(r"(20\d{2})", filename)
+    if years:
+        return max(int(y) for y in years)
+    short = re.search(r"(?:^|[-_])(2\d|3\d)\.pdf$", filename)
+    return 2000 + int(short.group(1)) if short else None
 
 
 def _detect_zones(
-    words: list[dict], max_x: float = MAX_X
+    words: list[dict], max_x: float = MAX_X, max_top: float = 90
 ) -> list[tuple[str, float]]:
     """Rileva le colonne-zona dalle intestazioni "ZONA X" della pagina.
 
@@ -86,7 +105,7 @@ def _detect_zones(
     for word in words:
         if word["text"].upper() != "ZONA":
             continue
-        if word["top"] > 90 or not 100 < word["x0"] < max_x:
+        if word["top"] > max_top or not 100 < word["x0"] < max_x:
             continue
         label = None
         for other in words:
@@ -108,6 +127,68 @@ def _detect_zones(
     return seen or [(ZONA_UNICA, 0.0)]
 
 
+def _detect_year_from_pages(
+    pages_words: list[list[dict]],
+) -> int | None:
+    """Anno dai titoli grandi "MESE ANNO", se univoco.
+
+    Servono almeno 10 mesi distinti dello stesso anno e nessun altro
+    anno con altrettanti mesi: l'anteprima di gennaio dell'anno
+    successivo (un solo mese) non puo' vincere, e un PDF ambiguo
+    restituisce None invece di indovinare.
+    """
+    months_by_year: dict[int, set[int]] = {}
+    for words in pages_words:
+        heading = _month_heading_year(words)
+        if heading is not None:
+            month, year = heading
+            months_by_year.setdefault(year, set()).add(month)
+    ranked = sorted(
+        ((len(months), year) for year, months in months_by_year.items()),
+        reverse=True,
+    )
+    if not ranked or ranked[0][0] < 10:
+        return None
+    if len(ranked) > 1 and ranked[1][0] == ranked[0][0]:
+        return None
+    return ranked[0][1]
+
+
+def detect_pdf_year(data: bytes) -> int | None:
+    """Anno stampato nei titoli dei mesi del PDF, se univoco."""
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        return _detect_year_from_pages(
+            [page.extract_words(extra_attrs=["size"]) for page in pdf.pages]
+        )
+
+
+def parse_pdf_with_year(
+    data: bytes, year_hint: int | None = None
+) -> tuple[dict[str, dict[str, list[str]]], int]:
+    """Parsa il PDF restituendo anche l'anno effettivo del calendario.
+
+    L'anno stampato nei titoli dei mesi vince sull'indicazione del
+    chiamante: a dicembre il nuovo calendario puo' chiamarsi
+    "...-27.pdf" mentre l'anno corrente e' ancora il 2026, e usare
+    l'anno corrente farebbe fallire la validazione dei giorni.
+    """
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        detected = _detect_year_from_pages(
+            [page.extract_words(extra_attrs=["size"]) for page in pdf.pages]
+        )
+        year = detected or year_hint
+        if year is None:
+            raise ValueError(
+                "Anno del calendario non determinabile dai titoli "
+                "dei mesi ne' dal nome file. Layout del PDF cambiato?"
+            )
+        if _is_gespa_template(pdf, year):
+            return _parse_gespa_2027(pdf, year), year
+        if len(pdf.pages) == 13:
+            return _parse_valeggio(pdf, year), year
+        return _parse_standard(pdf, year), year
+
+
 def parse_pdf(data: bytes, year: int) -> dict[str, dict[str, list[str]]]:
     """Parsa il PDF e restituisce {data_iso: {zona: [tipi...]}}.
 
@@ -116,12 +197,8 @@ def parse_pdf(data: bytes, year: int) -> dict[str, dict[str, list[str]]]:
     stampati sul PDF (maiuscoli), nell'ordine di stampa.
     Solleva ValueError se la struttura non corrisponde a quella attesa.
     """
-    with pdfplumber.open(io.BytesIO(data)) as pdf:
-        if _is_gespa_2027(pdf, year):
-            return _parse_gespa_2027(pdf, year)
-        if len(pdf.pages) == 13:
-            return _parse_valeggio(pdf, year)
-        return _parse_standard(pdf, year)
+    days, _year = parse_pdf_with_year(data, year)
+    return days
 
 
 def _parse_next_january_preview(
@@ -448,12 +525,12 @@ def _parse_valeggio(pdf, year: int) -> dict[str, dict[str, list[str]]]:
     return result
 
 
-def _month_heading(words: list[dict], year: int) -> int | None:
-    """Mese dal titolo grande "GENNAIO 2027" in testa pagina, se c'e'.
+def _month_heading_year(words: list[dict]) -> tuple[int, int] | None:
+    """(mese, anno) dal titolo grande "GENNAIO 2027", se c'e'.
 
-    Il titolo del template Gespa 2027 e' a sinistra, corpo ~27 pt;
-    i mini-calendari laterali e l'anteprima di gennaio dell'anno
-    successivo hanno corpo piccolo o anno diverso e sono ignorati.
+    Il titolo del template Gespa e' a sinistra, corpo ~27 pt; i
+    mini-calendari laterali e l'anteprima di gennaio dell'anno
+    successivo hanno corpo piccolo e sono ignorati.
     """
     for word in words:
         text = word["text"].upper()
@@ -468,12 +545,25 @@ def _month_heading(words: list[dict], year: int) -> int | None:
                 for w in words
                 if abs(w["top"] - word["top"]) < 6 and w["x0"] > word["x1"]
             ]
-            if any(w["text"] == str(year) for w in same_line):
-                return MESI.index(text) + 1
+            years = [
+                int(w["text"])
+                for w in same_line
+                if re.fullmatch(r"20\d{2}", w["text"])
+            ]
+            if len(set(years)) == 1:
+                return MESI.index(text) + 1, years[0]
     return None
 
 
-def _is_gespa_2027(pdf, year: int) -> bool:
+def _month_heading(words: list[dict], year: int) -> int | None:
+    """Mese dal titolo grande, solo se l'anno e' quello richiesto."""
+    heading = _month_heading_year(words)
+    if heading is not None and heading[1] == year:
+        return heading[0]
+    return None
+
+
+def _is_gespa_template(pdf, year: int) -> bool:
     """True se il PDF usa il nuovo template Gespa (dal 2027).
 
     Riconoscimento strutturale, non dal nome file: almeno 10 titoli
@@ -488,18 +578,69 @@ def _is_gespa_2027(pdf, year: int) -> bool:
     return headings >= 10
 
 
+# Nome storico usato dai test e dalle versioni precedenti.
+_is_gespa_2027 = _is_gespa_template
+
+
+def _gespa_collection_size(
+    month_pages: dict[int, list[list[dict]]],
+) -> float:
+    """Corpo carattere dominante delle raccolte nelle pagine mese.
+
+    Zona unica: ~9 pt. Due zone: colonne piu' strette e raccolte a
+    ~6,5 pt (CARTA/VERDE leggermente piu' piccoli). La legenda in
+    basso (~8,15 pt, top ~531) e i contatti a destra sono esclusi dal
+    conteggio; se due corpi lontani si equivalgono il layout e'
+    ambiguo e si solleva ValueError invece di indovinare.
+    """
+    counts: Counter[float] = Counter()
+    for pages_words in month_pages.values():
+        for words in pages_words:
+            for word in words:
+                size = word.get("size", 0)
+                if (
+                    word["text"].upper().strip(".,") in KEYWORDS
+                    and 120 < word["x0"] < 430
+                    and word["top"] < 520
+                    and 5.5 <= size <= 11
+                ):
+                    counts[round(size * 2) / 2] += 1
+    if not counts:
+        raise ValueError(
+            "Template Gespa: nessuna raccolta al centro delle pagine "
+            "mese. Layout del PDF cambiato?"
+        )
+    ranked = counts.most_common()
+    dominant, dominant_count = ranked[0]
+    if dominant_count < 40:
+        raise ValueError(
+            f"Template Gespa: solo {dominant_count} raccolte con corpo "
+            f"dominante {dominant} pt. Layout del PDF cambiato?"
+        )
+    for size, count in ranked[1:]:
+        if count == dominant_count and abs(size - dominant) > 0.75:
+            raise ValueError(
+                "Template Gespa: corpo delle raccolte ambiguo "
+                f"({dominant} pt e {size} pt, {count} occorrenze). "
+                "Layout del PDF cambiato?"
+            )
+    return dominant
+
+
 def _parse_gespa_2027(pdf, year: int) -> dict[str, dict[str, list[str]]]:
-    """Template Gespa 2027 (verificato sul calendario Dolce' 2027).
+    """Template Gespa (verificato su Dolce' e Mozzecane A/B 2027).
 
     28 pagine piu' alte delle vecchie quadrate; 2 pagine per mese con
     titolo "MESE ANNO", righe "numero giorno-settimana" a sinistra
-    (corpo ~13,5 pt), raccolte in maiuscolo al centro (corpo ~9 pt),
-    santi/festivita', traduzioni inglesi, contatti e mini-calendari
-    a destra da ignorare. "PLASTICA LATTINE" e' stampato senza "E".
-    Le colonne-zona, se presenti, sono rilevate dalle intestazioni
-    "ZONA X" come nel formato standard; se le intestazioni indicano
-    piu' zone ma l'assegnazione e' ambigua il parser solleva
-    ValueError invece di indovinare (cache + Repairs a monte).
+    (corpo ~13,5 pt), raccolte in maiuscolo al centro, santi e
+    festivita', traduzioni inglesi, contatti e mini-calendari a
+    destra da ignorare. "PLASTICA LATTINE" e' stampato senza "E".
+    A zona unica le raccolte sono ~9 pt; con due zone le intestazioni
+    "ZONA A/B" stanno a top ~98, poco sotto il titolo, e le raccolte
+    scendono a ~6,5 pt: intestazioni e corpo dominante sono rilevati
+    dalla struttura e devono essere coerenti in tutti i mesi. Se
+    l'assegnazione di zona e' ambigua il parser solleva ValueError
+    invece di indovinare (cache + Repairs a monte).
     """
     # Pagine mese in ordine: titolo grande con l'anno richiesto.
     month_pages: dict[int, list[list[dict]]] = {}
@@ -529,10 +670,28 @@ def _parse_gespa_2027(pdf, year: int) -> dict[str, dict[str, list[str]]]:
             "attesi 1-12. Layout del PDF cambiato?"
         )
 
-    zones = _detect_zones(month_pages[1][0])
+    # Intestazioni zona coerenti in tutti i mesi: nel template a due
+    # zone stanno a top ~98 (sotto il titolo, sopra la prima riga),
+    # quindi il limite del formato standard (90) le perderebbe e le
+    # due colonne verrebbero fuse in una zona unica sbagliata.
+    zones_by_month = {
+        month: _detect_zones(pages_words[0], max_top=115)
+        for month, pages_words in month_pages.items()
+    }
+    zone_labels = {
+        tuple(label for label, _center in zones)
+        for zones in zones_by_month.values()
+    }
+    if len(zone_labels) != 1:
+        raise ValueError(
+            f"Template Gespa: intestazioni zona incoerenti tra i mesi "
+            f"{sorted(zone_labels)}. Layout del PDF cambiato?"
+        )
+    zones = zones_by_month[1]
     if len(zones) > 2:
         raise ValueError(f"Troppe colonne-zona rilevate: {zones}")
     boundary = (zones[0][1] + zones[1][1]) / 2 if len(zones) == 2 else None
+    collection_size = _gespa_collection_size(month_pages)
 
     result: dict[str, dict[str, list[str]]] = {}
     for month in range(1, 13):
@@ -596,17 +755,22 @@ def _parse_gespa_2027(pdf, year: int) -> dict[str, dict[str, list[str]]]:
                 else float("inf")
             )
             entry: dict[str, list[str]] = {label: [] for label, _ in zones}
-            for word in pages_words[page_idx]:
+            # Ordine di stampa da sinistra a destra dentro la zona:
+            # l'ordine di estrazione del PDF non e' garantito.
+            for word in sorted(
+                pages_words[page_idx], key=lambda w: w["x0"]
+            ):
                 text = word["text"].upper().strip(".,")
-                # Raccolte: maiuscolo italiano al centro, corpo ~9 pt.
-                # Esclude legenda in basso (corpo ~8, y alta sulla
-                # seconda pagina), note/contatti a destra (x >= 430)
-                # e traduzioni inglesi (non sono parole chiave).
+                # Raccolte: maiuscolo italiano al centro, corpo
+                # dominante rilevato (~9 pt zona unica, ~6,5 pt due
+                # zone). Esclude legenda in basso (corpo ~8,15 pt),
+                # note/contatti a destra (x >= 430) e traduzioni
+                # inglesi (non sono parole chiave).
                 if (
                     text in KEYWORDS
                     and y_top <= word["top"] < y_bottom
                     and 120 < word["x0"] < 430
-                    and 8.4 <= word.get("size", 0) <= 10.5
+                    and abs(word.get("size", 0) - collection_size) <= 0.75
                 ):
                     if boundary is None:
                         zona = zones[0][0]
@@ -646,15 +810,17 @@ def validate_parsed(
         raise ValueError(
             f"Zona {zona} non presente nel PDF (zone trovate: {zones})"
         )
-    effective = zona if zona in zones else ZONA_UNICA
-    collections = sum(
-        1 for d in in_year if days[d].get(effective)
-    )
-    if collections < 40:
-        raise ValueError(
-            f"Solo {collections} giorni di raccolta per la zona "
-            f"{effective} nel {year}: PDF o layout non riconosciuti"
-        )
+    # Con piu' zone devono risultare raccolte in ogni colonna: una
+    # colonna vuota significa confine/intestazioni letti male, e
+    # accettare i dati rischierebbe di attribuire all'utente le
+    # raccolte della zona sbagliata.
+    for label in zones:
+        collections = sum(1 for d in in_year if days[d].get(label))
+        if collections < 40:
+            raise ValueError(
+                f"Solo {collections} giorni di raccolta per la zona "
+                f"{label} nel {year}: PDF o layout non riconosciuti"
+            )
 
 
 def zones_in(data: dict[str, dict[str, list[str]]]) -> list[str]:

@@ -1,8 +1,10 @@
 """Test transizione Serit -> Gespa: catalogo, matching, validazione.
 
 Logica pura fuori da Home Assistant, come gli altri test. Il parsing
-del PDF reale Gespa 2027 (Dolcè) viene eseguito solo se il file e'
-presente in /tmp (non viene committato nel repository).
+dei PDF reali Gespa 2027 (Dolcè zona unica, Mozzecane Zona A/B)
+viene eseguito solo se i file sono presenti in /tmp (non vengono
+committati nel repository); il layout a due zone e' coperto anche
+da una fixture sintetica con le stesse coordinate/corpi carattere.
 """
 
 import os
@@ -28,8 +30,12 @@ from catalog import (  # noqa: E402
 )
 from parser import (  # noqa: E402
     GIORNI,
+    MESI,
+    _detect_year_from_pages,
+    _parse_gespa_2027,
     _parse_next_january_preview,
     parse_pdf,
+    parse_pdf_with_year,
     validate_parsed,
     year_from_url,
 )
@@ -97,6 +103,47 @@ def test_find_candidates_never_guesses_other_zone():
     assert find_candidates(catalog, "Bussolengo – Zona A", "Bussolengo", "A") == []
 
 
+def test_catalog_representative_comuni_and_zones():
+    # Forme presenti nel catalogo ufficiale Gespa 2027: zona unica,
+    # zone in PDF separati, due zone nello stesso PDF con nomi
+    # colore, utenze domestiche/commerciali separate.
+    html = """
+    <details><summary><span>Dolcè</span></summary>
+    <a href="https://gespaspa.it/dolce-27.pdf">Calendario</a></details>
+    <details><summary><span>Bussolengo</span></summary>
+    <a href="https://gespaspa.it/bussolengo-a-27.pdf">Calendario zona A</a>
+    <a href="https://gespaspa.it/bussolengo-b-27.pdf">Calendario zona B</a></details>
+    <details><summary><span>San Bonifacio Zona Rossa e Blu</span></summary>
+    <a href="https://gespaspa.it/san-bonifacio-27.pdf">Calendario</a></details>
+    <details><summary><span>Costermano sul Garda - Privati -</span></summary>
+    <a href="https://gespaspa.it/costermano-privati-27.pdf">Calendario utenze domestiche</a></details>
+    <details><summary><span>Costermano sul Garda - Utenze commerciali -</span></summary>
+    <a href="https://gespaspa.it/costermano-commerciali-27.pdf">Calendario utenze commerciali</a></details>
+    <details><summary><span>Pescantina</span></summary>
+    <a href="https://gespaspa.it/pescantina-a1-27.pdf">Calendario zona A1</a>
+    <a href="https://gespaspa.it/pescantina-a2-27.pdf">Calendario zona A2</a></details>
+    """
+    catalog = parse_catalog(html)
+    labels = {c.label for c in catalog}
+    assert "Dolcè" in labels
+    assert "Bussolengo – Zona A" in labels
+    assert "Bussolengo – Zona B" in labels
+    assert "Pescantina – Zona A1" in labels
+    # Ogni configurazione ritrova solo il proprio PDF/zona.
+    assert find_candidates(catalog, "Bussolengo – Zona A", "Bussolengo", "A")[
+        0
+    ].url.endswith("bussolengo-a-27.pdf")
+    assert find_candidates(
+        catalog, "San Bonifacio Zona Rossa e Blu", "San Bonifacio", "ROSSA"
+    )[0].url.endswith("san-bonifacio-27.pdf")
+    privati = [
+        c for c in catalog if c.url.endswith("costermano-privati-27.pdf")
+    ][0]
+    assert find_candidates(catalog, privati.label, privati.comune, "UNICA")[
+        0
+    ].url.endswith("costermano-privati-27.pdf")
+
+
 def test_normalize_label_accents():
     assert normalize_label("Dolcè – Zona A") == "dolce zona a"
 
@@ -105,10 +152,34 @@ def test_year_from_url():
     assert year_from_url("https://x/2025/12/Mozzecane-2026.pdf") == 2026
     assert year_from_url("https://x/calendario-2026-2027.pdf") == 2027
     assert year_from_url("https://x/calendario.pdf") is None
+    # Nome file reale Gespa 2027: anno breve finale. Deve vincere sul
+    # vecchio PDF Serit 2026 dello stesso comune/etichetta.
+    gespa = "https://cloud-ita.municipiumapp.it/s3/89350/allegati/mozzecane-a-b-27.pdf"
+    serit = "https://www.serit.info/uploads/Mozzecane-Zona-A-e-B-2026.pdf"
+    assert year_from_url(gespa) == 2027
+    assert year_from_url(gespa) > year_from_url(serit)
 
 
 def test_validate_parsed_rejects_wrong_zone_and_empty():
     days = {f"2027-01-{d:02d}": {"B": ["UMIDO"]} for d in range(1, 32)}
+    with pytest.raises(ValueError):
+        validate_parsed(days, 2027, "A")
+
+
+def test_validate_parsed_rejects_empty_other_zone():
+    # Confine tra colonne letto male: la zona configurata ha raccolte
+    # ma l'altra e' vuota. Non accettare: potrebbero essere quelle
+    # della zona sbagliata, meglio cache + Repairs.
+    import datetime
+
+    days = {}
+    date = datetime.date(2027, 1, 1)
+    while date.year == 2027:
+        days[date.isoformat()] = {
+            "A": ["UMIDO"] if date.weekday() in (0, 4) else [],
+            "B": [],
+        }
+        date += datetime.timedelta(days=1)
     with pytest.raises(ValueError):
         validate_parsed(days, 2027, "A")
 
@@ -163,6 +234,117 @@ def test_next_january_preview_rejects_wrong_zones():
         )
 
 
+def _gespa_word(text, x0, top, size):
+    return {
+        "text": text,
+        "x0": x0,
+        "x1": x0 + max(5, len(text) * size * 0.55),
+        "top": top,
+        "size": size,
+    }
+
+
+class _FakePage:
+    def __init__(self, words):
+        self._words = words
+
+    def extract_words(self, extra_attrs=None):
+        return list(self._words)
+
+
+class _FakePdf:
+    def __init__(self, pages_words):
+        self.pages = [_FakePage(words) for words in pages_words]
+
+
+def _gespa_two_zone_pages(year=2027):
+    """Fixture con coordinate/corpi del PDF Mozzecane Zona A/B 2027.
+
+    Titolo mese 27 pt, intestazioni ZONA A/B a top 97,6, righe
+    giorno 13,5 pt, raccolte 6,5 pt nelle due colonne strette,
+    legenda 8,15 pt in basso sulla seconda pagina di ogni mese.
+    """
+    import datetime
+
+    pages = []
+    for month in range(1, 13):
+        ndays = (
+            datetime.date(year + (month == 12), month % 12 + 1, 1)
+            - datetime.date(year, month, 1)
+        ).days
+        for page_idx, day_range in enumerate(
+            (range(1, 16), range(16, ndays + 1))
+        ):
+            words = []
+            if page_idx == 0:
+                words += [
+                    _gespa_word(MESI[month - 1], 36.9, 54.9, 27),
+                    _gespa_word(str(year), 181.8, 54.8, 27),
+                    _gespa_word("ZONA", 195.4, 97.6, 10),
+                    _gespa_word("A", 220.2, 97.6, 10),
+                    _gespa_word("ZONA", 362.3, 97.6, 10),
+                    _gespa_word("B", 387.1, 97.6, 10),
+                ]
+            for row, day in enumerate(day_range):
+                date = datetime.date(year, month, day)
+                top = (103.8 if page_idx == 0 else 33.5) + row * 31.1
+                words.append(_gespa_word(str(day), 36, top, 13.5))
+                words.append(
+                    _gespa_word(GIORNI[date.weekday()], 61.6, top, 13.5)
+                )
+                if day in (2, 9, 16, 23):
+                    words += [
+                        _gespa_word("SECCO", 197.0, top + 3, 6.5),
+                        _gespa_word("UMIDO", 247.4, top + 3, 6.5),
+                    ]
+                if day in (3, 10, 17, 24):
+                    words += [
+                        _gespa_word("CARTA", 321.8, top + 3, 6.25),
+                        _gespa_word("UMIDO", 372.4, top + 3, 6.5),
+                    ]
+            if page_idx == 1:
+                # Legenda: non deve diventare una raccolta dell'ultimo
+                # giorno ne' alterare il corpo dominante.
+                for x, text in (
+                    (99, "CARTA"),
+                    (178, "VETRO"),
+                    (251, "PLASTICA"),
+                    (336, "SECCO"),
+                    (414, "UMIDO"),
+                    (493, "VERDE"),
+                ):
+                    words.append(_gespa_word(text, x, 530.9, 8.15))
+            pages.append(words)
+    return pages
+
+
+def test_gespa_two_zone_layout_synthetic():
+    days = _parse_gespa_2027(_FakePdf(_gespa_two_zone_pages()), 2027)
+    validate_parsed(days, 2027, "A")
+    validate_parsed(days, 2027, "B")
+    assert len(days) == 365
+    assert days["2027-01-02"] == {"A": ["SECCO", "UMIDO"], "B": []}
+    assert days["2027-01-03"] == {"A": [], "B": ["CARTA", "UMIDO"]}
+    assert days["2027-01-31"] == {"A": [], "B": []}
+    assert days["2027-12-31"] == {"A": [], "B": []}
+
+
+def test_detect_year_from_month_headings():
+    pages = _gespa_two_zone_pages()
+    # Anteprima gennaio anno successivo: un solo mese, non vince.
+    pages.append(
+        [
+            _gespa_word("GENNAIO", 36.9, 54.9, 27),
+            _gespa_word("2028", 181.8, 54.8, 27),
+        ]
+    )
+    assert _detect_year_from_pages(pages) == 2027
+    # Due anni con altrettanti mesi: ambiguo, nessuna scelta.
+    ambiguous = _gespa_two_zone_pages(2027) + _gespa_two_zone_pages(2028)
+    assert _detect_year_from_pages(ambiguous) is None
+    assert _detect_year_from_pages([[]]) is None
+
+
 @pytest.mark.skipif(
     not os.path.exists("/tmp/dolce2027.pdf"),
     reason="PDF reale Gespa 2027 non presente in /tmp",
@@ -175,6 +357,37 @@ def test_parse_real_gespa_2027_pdf():
     assert days["2027-01-01"]["UNICA"] == []
     assert days["2027-01-02"]["UNICA"] == ["UMIDO"]
     assert days["2027-01-08"]["UNICA"] == ["PLASTICA", "LATTINE", "UMIDO"]
+
+
+@pytest.mark.skipif(
+    not os.path.exists("/tmp/mozzecane-a-b-27.pdf"),
+    reason="PDF reale Gespa Mozzecane 2027 non presente in /tmp",
+)
+def test_parse_real_gespa_mozzecane_2027_two_zones():
+    data = pathlib.Path("/tmp/mozzecane-a-b-27.pdf").read_bytes()
+    # Indicazione sbagliata (anno corrente 2026 a dicembre): vince
+    # l'anno stampato nei titoli dei mesi.
+    days, year = parse_pdf_with_year(data, 2026)
+    assert year == 2027
+    validate_parsed(days, 2027, "A")
+    validate_parsed(days, 2027, "B")
+    assert len(days) == 365
+    assert min(days) == "2027-01-01"
+    assert max(days) == "2027-12-31"
+    assert days["2027-01-01"] == {"A": [], "B": []}
+    assert days["2027-01-02"] == {"A": [], "B": ["SECCO", "UMIDO"]}
+    assert days["2027-01-04"] == {"A": ["CARTA", "UMIDO"], "B": []}
+    assert days["2027-01-05"] == {"A": [], "B": ["CARTA", "UMIDO"]}
+    assert days["2027-01-11"] == {
+        "A": ["PLASTICA", "LATTINE", "UMIDO"],
+        "B": [],
+    }
+    assert days["2027-01-12"] == {
+        "A": [],
+        "B": ["PLASTICA", "LATTINE", "UMIDO"],
+    }
+    assert days["2027-01-20"] == {"A": ["VERDE"], "B": []}
+    assert days["2027-01-21"] == {"A": [], "B": ["VERDE"]}
 
 
 @pytest.mark.skipif(

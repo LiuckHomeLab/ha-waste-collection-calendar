@@ -67,7 +67,7 @@ from .events import (
     normalize_notify_time,
     preserved_options,
 )
-from .parser import ZONA_UNICA, parse_pdf, year_from_url, zones_in
+from .parser import ZONA_UNICA, parse_pdf_with_year, year_from_url, zones_in
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -372,8 +372,10 @@ async def _async_download_zones(
         _LOGGER.exception("Download del PDF Gespa fallito")
         return None, "cannot_connect"
     try:
-        year = year_from_url(url) or dt_util.now().year
-        days = await hass.async_add_executor_job(parse_pdf, pdf_bytes, year)
+        year_hint = year_from_url(url) or dt_util.now().year
+        days, _year = await hass.async_add_executor_job(
+            parse_pdf_with_year, pdf_bytes, year_hint
+        )
     except Exception:  # noqa: BLE001
         _LOGGER.exception("Parsing del PDF Gespa fallito")
         return None, "invalid_pdf"

@@ -154,13 +154,18 @@ I tipi di rifiuto sono esposti in minuscolo: `secco`, `umido`, `carta`,
   sola configurazione anche `/api/serit_rifiuti/calendario.ics`), parametri
   opzionali `?giorni_passati=30&giorni_futuri=400`. UID stabili, eventi
   giornalieri che non si spostano con fuso orario e ora legale.
-- **Come funziona**: ogni 12 ore controlla la pagina calendari, scarica il
-  PDF più recente e lo interpreta in base alla posizione del testo,
-  rilevando le colonne zona stampate. Il risultato è validato confrontando
-  nome del giorno, anno e zona; se un futuro layout non viene riconosciuto,
-  crea una segnalazione in **Repairs** e continua con l'ultimo calendario
-  valido in cache. I dati in cache restano disponibili a cavallo d'anno e
-  senza connessione.
+- **Come funziona**: ogni 12 ore controlla le pagine calendari Gespa/Serit,
+  scarica il PDF più recente del comune/zona configurati e lo interpreta in
+  base alla posizione del testo, rilevando le colonne zona stampate (zona
+  unica, PDF separati per zona, oppure due zone nello stesso PDF). L'anno
+  valido è quello stampato nei titoli dei mesi, non quello nel nome file:
+  quando il nuovo calendario esce a dicembre (anche con nomi tipo
+  `...-27.pdf`) viene unito al precedente per i giorni restanti dell'anno in
+  corso. Il risultato è validato confrontando nome del giorno, anno completo
+  e raccolte plausibili in ogni zona; se un layout non viene riconosciuto o
+  il calendario resta fermo all'anno passato, crea una segnalazione in
+  **Repairs** e continua con l'ultimo calendario valido in cache. I dati in
+  cache restano disponibili a cavallo d'anno e senza connessione.
 
 ## Widget telefono Habix Home (`phone_api`)
 
