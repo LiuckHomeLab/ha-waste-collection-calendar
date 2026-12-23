@@ -74,6 +74,7 @@ from .notification import (
     async_send_diapers_only,
     async_send_notification,
 )
+from .phone_api import WastePhoneApi
 from .services import async_register_services
 from .views import async_register_views
 
@@ -87,7 +88,7 @@ PLATFORMS = [
 ]
 
 CARD_URL = "/serit_rifiuti/serit-rifiuti-card.js"
-CARD_VERSION = "1.8.1"
+CARD_VERSION = "1.8.2"
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -236,6 +237,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_load_cache()
     await coordinator.async_config_entry_first_refresh()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    # API interna per il widget Habix Home: solo in processo,
+    # nessun servizio/websocket nuovo. Con più entry vale
+    # l'ultima configurata (come Smart Basket).
+    hass.data[DOMAIN]["phone_api"] = WastePhoneApi(coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
@@ -350,5 +355,18 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Scarica l'integrazione."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
-        hass.data[DOMAIN].pop(entry.entry_id)
+        data = hass.data.get(DOMAIN, {})
+        data.pop(entry.entry_id, None)
+        # phone_api via solo con l'ultima entry: se era di questa
+        # entry ma ne restano altre, ripunta all'ultima rimasta
+        # invece di lasciare un coordinator scaricato.
+        phone_api = data.get("phone_api")
+        if phone_api is not None and phone_api.entry_id == entry.entry_id:
+            remaining = [
+                value for key, value in data.items() if key != "phone_api"
+            ]
+            if remaining:
+                data["phone_api"] = WastePhoneApi(remaining[-1])
+            else:
+                data.pop("phone_api", None)
     return unload_ok

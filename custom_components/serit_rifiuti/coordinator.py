@@ -370,6 +370,9 @@ class SeritRifiutiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "days": merged,
             "source_url": url,
             "year": year,
+            # Ultimo aggiornamento calendario riuscito (phone_api
+            # widget): in fallback cache resta quello precedente.
+            "updated_at": dt_util.now().isoformat(timespec="seconds"),
             "pdf_sha256": pdf_sha256,
             "identity": identity,
             "ecocentri": ecocentri,

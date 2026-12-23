@@ -125,6 +125,20 @@ TYPE_ICONS = {
     "lattine": "🥫",
 }
 
+# Colori di presentazione per tipo (widget telefono, phone_api):
+# giallo plastica/lattine come il coperchio dell'icona card, blu
+# carta, verde vetro, verde chiaro verde, marrone umido, grigio
+# secco. La card non li usa: nessuna regressione visiva in HA.
+TYPE_COLORS = {
+    "plastica": "#F5B301",
+    "carta": "#3B82F6",
+    "vetro": "#2E7D32",
+    "umido": "#8D6E63",
+    "verde": "#7CB342",
+    "secco": "#9E9E9E",
+    "lattine": "#F5B301",
+}
+
 NOTIFY_TITLE = "♻️ Raccolta differenziata"
 
 

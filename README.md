@@ -162,6 +162,23 @@ I tipi di rifiuto sono esposti in minuscolo: `secco`, `umido`, `carta`,
   valido in cache. I dati in cache restano disponibili a cavallo d'anno e
   senza connessione.
 
+## Widget telefono Habix Home (`phone_api`)
+
+Per il widget raccolta dell'app Habix Home, l'integrazione espone in
+processo `hass.data["serit_rifiuti"]["phone_api"]` (nessun servizio o
+websocket nuovo; con più configurazioni vale l'ultima). Metodi:
+`async_summary(user_id)`, `async_mark_out(user_id)` e
+`async_mark_returned(user_id)`. Il riassunto è JSON-serializzabile:
+`available`, `configured`, `next` (`date`, `label`, `types` con
+`id`/`name`/`color`/`icon`, `diapers`, `state` tra
+`da_mettere_fuori`/`fuori`/`ritirato`/`nessuna`, `can_mark_out`,
+`can_mark_returned`) e `updated_at`. Stato e azioni riusano la stessa
+logica di card, sensore bidone e notifiche: **Segna fuori** solo alla
+vigilia o il giorno della raccolta, **Segna ritirato** solo dopo il
+ritiro ed entro i giorni di grazia; azioni idempotenti, un'azione non
+coerente solleva `ValueError` senza cambiare lo stato. Niente
+ecocentri nel widget; la conferma pannolini resta separata dai bidoni.
+
 ## Esempio: notifica con automazione (alternativa)
 
 ```yaml
