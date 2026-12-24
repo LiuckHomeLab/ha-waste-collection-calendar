@@ -99,7 +99,7 @@ type: custom:waste-collection-calendar-card
 # entity_bidone: sensor.bidone_raccolta         # opzionale
 # title: Raccolta differenziata                 # opzionale
 # show_bidone: true                             # opzionale
-# accent_style: habix                           # opzionale, tile blu Habix B
+# accent_style: habix                           # opzionale, tile Habix B per stato
 ```
 
 ## Entità create

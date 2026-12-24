@@ -26,7 +26,9 @@
 //   show_bidone: true                        # opzionale, false nasconde
 //                                            # chip e pulsanti bidone
 //   title: Raccolta differenziata            # opzionale
-//   accent_style: habix                      # opzionale, tile blu Habix B
+//   accent_style: habix                      # opzionale, tile 48x48 Habix B
+//                                            # colorata per stato (render
+//                                            # approvato il 24/12/2026)
 //                                            # (assente/classic = classico)
 //
 // Senza entity/entity_next/entity_bidone la card usa i nomi predefiniti
@@ -38,7 +40,7 @@
 // serit_rifiuti.segna_bidone_fuori / segna_bidone_ritirato /
 // annulla_conferma_bidone.
 
-const CARD_VERSION = "1.8.4";
+const CARD_VERSION = "1.8.5";
 
 const ICONE = {
   plastica: "🧴",
@@ -541,6 +543,7 @@ class WasteCollectionCalendarCard extends HTMLElement {
 
     let main;
     let active = false;
+    let raccoltaDomani = false;
     if (!stateObj) {
       main = `Sensore rifiuti non trovato${
         this._config.entity ? `: ${this._config.entity}` : ""
@@ -549,6 +552,7 @@ class WasteCollectionCalendarCard extends HTMLElement {
       const tipi = stateObj.attributes.rifiuti || [];
       if (Number(stateObj.state) > 0 && tipi.length) {
         active = true;
+        raccoltaDomani = true;
         main = `Stasera porta fuori: ${elencoTipi(tipi)}`;
       } else {
         main = "Domani non è previsto alcun ritiro 🎉";
@@ -681,6 +685,22 @@ class WasteCollectionCalendarCard extends HTMLElement {
           .join("")}</div>`
       : "";
 
+    // Colore tile Habix B per stato reale del bidone (render
+    // approvato il 24/12/2026): da_confermare ambra, fuori verde,
+    // rientrato (ritirata/completata) blu, nessuna_raccolta neutra.
+    // Senza sensore bidone classificabile (assente, unavailable,
+    // show_bidone: false) o con nessuna_raccolta ma raccolta domani
+    // di tipi senza conferma bidone, la raccolta domani da esporre
+    // resta ambra senza chip/pulsanti (degrado esistente); senza
+    // raccolta domani, o sensore rifiuti assente, tile neutra.
+    const habix = this._config.accent_style === "habix";
+    let statoVisivo = "neutra";
+    if (statoBidone === "da_confermare") statoVisivo = "da-confermare";
+    else if (statoBidone === "fuori") statoVisivo = "fuori";
+    else if (statoBidone === "rientrato" && !raccoltaDomani)
+      statoVisivo = "ritirata";
+    else if (raccoltaDomani) statoVisivo = "da-confermare";
+
     const html = `
       <style>
         ha-card {
@@ -696,15 +716,50 @@ class WasteCollectionCalendarCard extends HTMLElement {
           color: ${active ? "var(--success-color, #34d399)" : "var(--disabled-text-color, #7d838a)"};
           flex: 0 0 auto;
         }
-        /* Habix B (opt-in): stessa impronta 40x40 dell'icona classica,
-           tile quadrata arrotondata blu sobrio pieno, icona bianca. */
+        /* Habix B (opt-in, render approvato il 24/12/2026): tile
+           48x48 raggio 14, icona bianca 28, testi allineati alla
+           stessa colonna; colore tile per stato reale. Solo card
+           riepilogo: modale e pannolini invariati, classico invariato. */
+        ha-card.habix { min-height: 92px; }
+        ha-card.habix .row { gap: 14px; }
+        ha-card.habix .texts { flex: 1; }
+        ha-card.habix .title { font-weight: 750; line-height: 1.25; }
+        ha-card.habix .main {
+          line-height: 1.35; margin-top: 1px; overflow-wrap: anywhere;
+        }
+        ha-card.habix .sub {
+          font-size: 12.5px; line-height: 1.35; margin-top: 5px;
+          overflow-wrap: anywhere;
+        }
         .icon.habix {
-          width: 40px; height: 40px; border-radius: 12px;
-          background: #2f5f7f; color: #fff;
+          width: 48px; height: 48px; flex: 0 0 48px; border-radius: 14px;
+          background: #46545e; color: #fff;
           display: grid; place-items: center; box-sizing: border-box;
         }
+        .icon.habix.stato-da-confermare { background: #a86a08; }
+        .icon.habix.stato-fuori { background: #1f6f63; }
+        .icon.habix.stato-ritirata { background: #2f5f7f; }
+        .icon.habix.stato-neutra { background: #46545e; }
         .icon.habix ha-icon {
-          --mdc-icon-size: 26px; color: #fff; display: block;
+          --mdc-icon-size: 28px; width: 28px; height: 28px;
+          color: #fff; display: block;
+        }
+        ha-card.habix .chip.warn {
+          background: rgba(251, 191, 36, 0.16); color: #fbbf24;
+        }
+        ha-card.habix .chip.ok {
+          background: rgba(52, 211, 153, 0.16); color: #34d399;
+        }
+        ha-card.habix .chip.done {
+          background: rgba(168, 173, 179, 0.16); color: #a8adb3;
+        }
+        ha-card.habix .actions button { font-weight: 650; }
+        ha-card.habix .actions button.primary {
+          background: #34d399; color: #fff;
+        }
+        @media (max-width: 480px) {
+          ha-card.habix { padding: 12px; }
+          ha-card.habix .row { gap: 12px; }
         }
         .texts { min-width: 0; }
         .title {
@@ -853,10 +908,10 @@ class WasteCollectionCalendarCard extends HTMLElement {
           color: var(--primary-text-color); font: inherit; font-weight: 760; cursor: pointer;
         }
       </style>
-      <ha-card aria-label="${escapeHtml(this._config.title)}. Tieni premuto per le prossime raccolte">
+      <ha-card${habix ? ` class="habix stato-${statoVisivo}"` : ""} aria-label="${escapeHtml(this._config.title)}. Tieni premuto per le prossime raccolte">
         <div class="row">
-          ${this._config.accent_style === "habix"
-            ? `<span class="icon habix"><ha-icon icon="mdi:recycle"></ha-icon></span>`
+          ${habix
+            ? `<span class="icon habix stato-${statoVisivo}"><ha-icon icon="mdi:recycle"></ha-icon></span>`
             : `<ha-icon class="icon" icon="mdi:recycle"></ha-icon>`}
           <div class="texts">
             <div class="title">${escapeHtml(this._config.title)}</div>

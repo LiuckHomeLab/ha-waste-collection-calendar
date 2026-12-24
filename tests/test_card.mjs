@@ -699,13 +699,33 @@ console.log("test_card.mjs: ecocentro collassabile OK");
   assert.doesNotMatch(classic.html, /class="icon habix"/);
   const invalido = makeCard(base, { accent_style: "altro" });
   assert.doesNotMatch(invalido.html, /class="icon habix"/);
+  // Senza sensore bidone ma raccolta domani: da esporre ambra,
+  // nessun chip/pulsante inventato (degrado esistente).
   const habix = makeCard(base, { accent_style: "habix" });
   assert.match(
     habix.html,
-    /<span class="icon habix"><ha-icon icon="mdi:recycle"><\/ha-icon><\/span>/
+    /<span class="icon habix stato-da-confermare"><ha-icon icon="mdi:recycle"><\/ha-icon><\/span>/
   );
-  assert.match(habix.html, /\.icon\.habix \{[\s\S]*?width: 40px; height: 40px; border-radius: 12px;[\s\S]*?background: #2f5f7f; color: #fff;/);
-  assert.match(habix.html, /\.icon\.habix ha-icon \{[\s\S]*?--mdc-icon-size: 26px; color: #fff;/);
+  assert.match(habix.html, /<ha-card class="habix stato-da-confermare"/);
+  assert.doesNotMatch(habix.html, /class="chip/);
+  assert.equal(habix.buttons.length, 0);
+  // Tile 48x48 raggio 14, icona bianca 28, testi allineati.
+  assert.match(habix.html, /\.icon\.habix \{[\s\S]*?width: 48px; height: 48px; flex: 0 0 48px; border-radius: 14px;[\s\S]*?background: #46545e; color: #fff;/);
+  assert.match(habix.html, /\.icon\.habix ha-icon \{[\s\S]*?--mdc-icon-size: 28px; width: 28px; height: 28px;[\s\S]*?color: #fff;/);
+  assert.match(habix.html, /ha-card\.habix \{ min-height: 92px; \}/);
+  assert.match(habix.html, /ha-card\.habix \.row \{ gap: 14px; \}/);
+  assert.match(habix.html, /ha-card\.habix \.texts \{ flex: 1; \}/);
+  // Colori stato dal render approvato.
+  assert.match(habix.html, /\.icon\.habix\.stato-da-confermare \{ background: #a86a08; \}/);
+  assert.match(habix.html, /\.icon\.habix\.stato-fuori \{ background: #1f6f63; \}/);
+  assert.match(habix.html, /\.icon\.habix\.stato-ritirata \{ background: #2f5f7f; \}/);
+  assert.match(habix.html, /\.icon\.habix\.stato-neutra \{ background: #46545e; \}/);
+  assert.match(habix.html, /ha-card\.habix \.chip\.warn \{[\s\S]*?color: #fbbf24;/);
+  assert.match(habix.html, /ha-card\.habix \.chip\.ok \{[\s\S]*?color: #34d399;/);
+  assert.match(habix.html, /ha-card\.habix \.actions button\.primary \{[\s\S]*?background: #34d399; color: #fff;/);
+  // Classico: nessuna classe habix/stato sulla card.
+  assert.doesNotMatch(classic.html, /<ha-card class=/);
+  assert.doesNotMatch(classic.html, /stato-(da-confermare|fuori|ritirata|neutra)">/);
   // Testi invariati rispetto al classico.
   assert.match(habix.html, /Raccolta differenziata/);
   assert.match(habix.html, /Stasera porta fuori:/);
@@ -735,4 +755,96 @@ console.log("test_card.mjs: ecocentro collassabile OK");
     show_bidone: false,
   });
 }
+
+// Habix B: mappa stati reali -> colore tile, chip e pulsanti esistenti.
+{
+  const habixCfg = { accent_style: "habix" };
+  const bidone = (state, attributes = {}) => ({
+    "sensor.bidone_raccolta": ent("sensor.bidone_raccolta", state, attributes),
+  });
+  const domaniAttrs = {
+    data_raccolta: iso(domani), rifiuti: ["umido", "plastica"],
+    rifiuti_fuori: ["umido", "plastica"], rifiuti_rientro: ["umido"],
+    azione_richiesta: "porta_fuori",
+  };
+  // Da confermare: ambra, chip warn, Segna fuori.
+  let r = makeCard({ ...base, ...bidone("da_confermare", domaniAttrs) }, habixCfg);
+  assert.match(r.html, /icon habix stato-da-confermare/);
+  assert.match(r.html, /chip warn">Da confermare fuori</);
+  assert.deepEqual(r.buttons.map((b) => b.label), ["Segna fuori"]);
+  // Fuori con ritiro: verde, chip ok con ora, Segna ritirato/Annulla.
+  r = makeCard({
+    ...base,
+    "sensor.rifiuti_domani": ent("sensor.rifiuti_domani", "0", { rifiuti: [] }),
+    ...bidone("fuori", {
+      data_raccolta: iso(oggi), rifiuti: ["umido"], rifiuti_fuori: ["umido"],
+      rifiuti_rientro: ["umido"], azione_richiesta: "riporta_dentro",
+      fuori_il: fuoriIeriSera.toISOString(),
+    }),
+  }, habixCfg);
+  assert.match(r.html, /icon habix stato-fuori/);
+  assert.match(r.html, /chip ok">✓ Fuori dalle 20:14 · da ritirare</);
+  assert.deepEqual(r.buttons.map((b) => b.label), ["Segna ritirato", "Annulla"]);
+  // Fuori solo-fuori: verde, solo Annulla (nessun ritiro inventato).
+  r = makeCard({
+    ...base, ...bidone("fuori", {
+      data_raccolta: iso(oggi), rifiuti: ["plastica"],
+      rifiuti_fuori: ["plastica"], rifiuti_rientro: [],
+      azione_richiesta: "nessuna", fuori_il: fuoriIeriSera.toISOString(),
+    }),
+  }, habixCfg);
+  assert.match(r.html, /icon habix stato-fuori/);
+  assert.deepEqual(r.buttons.map((b) => b.label), ["Annulla"]);
+  // Ritirata/completata: blu, chip done, nessun pulsante.
+  r = makeCard({
+    ...base,
+    "sensor.rifiuti_domani": ent("sensor.rifiuti_domani", "0", { rifiuti: [] }),
+    ...bidone("rientrato", {
+      data_raccolta: iso(oggi), rifiuti: ["umido"],
+      rifiuti_rientro: ["umido"], azione_richiesta: "nessuna",
+    }),
+  }, habixCfg);
+  assert.match(r.html, /icon habix stato-ritirata/);
+  assert.match(r.html, /chip done">Bidone ritirato</);
+  assert.equal(r.buttons.length, 0);
+  // Nessun ritiro domani: neutra, nessun chip/pulsante.
+  r = makeCard({
+    ...base,
+    "sensor.rifiuti_domani": ent("sensor.rifiuti_domani", "0", { rifiuti: [] }),
+    ...bidone("nessuna_raccolta", {}),
+  }, habixCfg);
+  assert.match(r.html, /icon habix stato-neutra/);
+  assert.match(r.html, /Domani non è previsto alcun ritiro/);
+  assert.doesNotMatch(r.html, /class="chip/);
+  assert.equal(r.buttons.length, 0);
+  // Non classificabile (bidone unavailable, domani vuoto): neutra.
+  r = makeCard({
+    ...base,
+    "sensor.rifiuti_domani": ent("sensor.rifiuti_domani", "0", { rifiuti: [] }),
+    ...bidone("unavailable", {}),
+  }, habixCfg);
+  assert.match(r.html, /icon habix stato-neutra/);
+  // Sensore rifiuti assente: neutra, testo esistente.
+  r = makeCard({}, habixCfg);
+  assert.match(r.html, /icon habix stato-neutra/);
+  assert.match(r.html, /Sensore rifiuti non trovato/);
+  // show_bidone false con raccolta domani: ambra da esporre, niente chip.
+  r = makeCard(
+    { ...base, ...bidone("da_confermare", domaniAttrs) },
+    { accent_style: "habix", show_bidone: false }
+  );
+  assert.match(r.html, /icon habix stato-da-confermare/);
+  assert.doesNotMatch(r.html, /class="chip/);
+  assert.equal(r.buttons.length, 0);
+  // Classico negli stessi stati: nessuna tile/stato Habix.
+  r = makeCard({ ...base, ...bidone("fuori", {
+    data_raccolta: iso(oggi), rifiuti: ["umido"], rifiuti_fuori: ["umido"],
+    rifiuti_rientro: ["umido"], azione_richiesta: "riporta_dentro",
+    fuori_il: fuoriIeriSera.toISOString(),
+  }) });
+  assert.match(r.html, /<ha-icon class="icon" icon="mdi:recycle"><\/ha-icon>/);
+  assert.doesNotMatch(r.html, /<ha-card class=/);
+}
+console.log("test_card.mjs: stati Habix B OK");
+
 console.log("test_card.mjs: stile accenti Habix B OK");
