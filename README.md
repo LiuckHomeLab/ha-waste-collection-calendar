@@ -99,8 +99,20 @@ type: custom:waste-collection-calendar-card
 # entity_bidone: sensor.bidone_raccolta         # opzionale
 # title: Raccolta differenziata                 # opzionale
 # show_bidone: true                             # opzionale
-# accent_style: habix                           # opzionale, tile Habix B per stato
+# accent_style: auto                            # opzionale, vedi sotto
 ```
+
+**Stile accenti e tema Habix**: senza `accent_style` (o con
+`accent_style: auto`) la card segue il tema Home Assistant attivo: con
+il tema **Habix Neutra** usa la tile scura neutra (A), con **Habix
+Colorata** la tile colorata per stato (B) — rileva la variante dalla
+variabile CSS `--habix-accent-style` del tema o, in sua assenza, dal
+nome del tema. Con qualsiasi altro tema resta lo stile classico. Per
+forzare uno stile a prescindere dal tema: `accent_style: neutra`,
+`accent_style: colorata` oppure `accent_style: classic` (il vecchio
+`accent_style: habix` resta valido e vale colorata). La scelta è anche
+nell'editor visivo della card: *Automatico (tema) / Neutra / Colorata /
+Classico*.
 
 ## Entità create
 

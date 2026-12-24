@@ -184,7 +184,15 @@ const ent = (entity_id, state, attributes = {}) => ({
   attributes,
 });
 
-function makeCard(states, config = {}) {
+// Variabile CSS del tema simulata: la card la legge con
+// getComputedStyle(host).getPropertyValue("--habix-accent-style").
+globalThis.__habixCssAccentStyle = "";
+globalThis.getComputedStyle = () => ({
+  getPropertyValue: (name) =>
+    name === "--habix-accent-style" ? globalThis.__habixCssAccentStyle : "",
+});
+
+function makeCard(states, config = {}, hassExtra = {}) {
   const calls = [];
   const card = new CardClass();
   card.setConfig(config);
@@ -193,6 +201,7 @@ function makeCard(states, config = {}) {
     callService: async (domain, service, data) => {
       calls.push([domain, service, data]);
     },
+    ...hassExtra,
   };
   return { card, calls, html: card.shadowRoot.innerHTML, buttons: card.shadowRoot._buttons };
 }
@@ -704,9 +713,9 @@ console.log("test_card.mjs: ecocentro collassabile OK");
   const habix = makeCard(base, { accent_style: "habix" });
   assert.match(
     habix.html,
-    /<span class="icon habix stato-da-confermare"><ha-icon icon="mdi:recycle"><\/ha-icon><\/span>/
+    /<span class="icon habix accent-colorata stato-da-confermare"><ha-icon icon="mdi:recycle"><\/ha-icon><\/span>/
   );
-  assert.match(habix.html, /<ha-card class="habix stato-da-confermare"/);
+  assert.match(habix.html, /<ha-card class="habix accent-colorata stato-da-confermare"/);
   assert.doesNotMatch(habix.html, /class="chip/);
   assert.equal(habix.buttons.length, 0);
   // Tile 48x48 raggio 14, icona bianca 28, testi allineati.
@@ -729,7 +738,8 @@ console.log("test_card.mjs: ecocentro collassabile OK");
   // Testi invariati rispetto al classico.
   assert.match(habix.html, /Raccolta differenziata/);
   assert.match(habix.html, /Stasera porta fuori:/);
-  // Editor: selettore presente, habix salvato, classico rimuove la chiave.
+  // Editor: assente = Automatico (tema), gli stili espliciti si
+  // salvano (classico incluso), Automatico rimuove la chiave.
   const editor = CardClass.getConfigElement();
   editor.setConfig({
     type: "custom:waste-collection-calendar-card",
@@ -737,23 +747,60 @@ console.log("test_card.mjs: ecocentro collassabile OK");
   });
   editor.hass = { states: base };
   let host = editor.shadowRoot._host;
-  assert.equal(host.querySelector("#accent_style").value, "classic");
-  host.querySelector("#accent_style").value = "habix";
+  assert.equal(host.querySelector("#accent_style").value, "auto");
+  assert.match(host.innerHTML, /Automatico \(tema\)/);
+  assert.match(host.innerHTML, />Neutra</);
+  assert.match(host.innerHTML, />Colorata</);
+  assert.match(host.innerHTML, />Classico</);
+  host.querySelector("#accent_style").value = "colorata";
   host.querySelector("#accent_style").change();
   assert.deepEqual(editor._dispatched.detail.config, {
     type: "custom:waste-collection-calendar-card",
     show_bidone: false,
-    accent_style: "habix",
+    accent_style: "colorata",
   });
   editor.setConfig(editor._dispatched.detail.config);
   host = editor.shadowRoot._host;
-  assert.equal(host.querySelector("#accent_style").value, "habix");
+  assert.equal(host.querySelector("#accent_style").value, "colorata");
   host.querySelector("#accent_style").value = "classic";
   host.querySelector("#accent_style").change();
   assert.deepEqual(editor._dispatched.detail.config, {
     type: "custom:waste-collection-calendar-card",
     show_bidone: false,
+    accent_style: "classic",
   });
+  editor.setConfig(editor._dispatched.detail.config);
+  host = editor.shadowRoot._host;
+  assert.equal(host.querySelector("#accent_style").value, "classic");
+  host.querySelector("#accent_style").value = "auto";
+  host.querySelector("#accent_style").change();
+  assert.deepEqual(editor._dispatched.detail.config, {
+    type: "custom:waste-collection-calendar-card",
+    show_bidone: false,
+  });
+  // Alias legacy habix: mostrato come Colorata, salvato normalizzato.
+  editor.setConfig({
+    type: "custom:waste-collection-calendar-card",
+    accent_style: "habix",
+  });
+  host = editor.shadowRoot._host;
+  assert.equal(host.querySelector("#accent_style").value, "colorata");
+  host.querySelector("#title").value = "Rifiuti";
+  host.querySelector("#title").change();
+  assert.deepEqual(editor._dispatched.detail.config, {
+    type: "custom:waste-collection-calendar-card",
+    accent_style: "colorata",
+    title: "Rifiuti",
+  });
+  // Classico esplicito preservato modificando altri campi.
+  editor.setConfig({
+    type: "custom:waste-collection-calendar-card",
+    accent_style: "classic",
+  });
+  host = editor.shadowRoot._host;
+  host.querySelector("#title").value = "Rifiuti";
+  host.querySelector("#title").change();
+  assert.equal(editor._dispatched.detail.config.accent_style, "classic");
 }
 
 // Habix B: mappa stati reali -> colore tile, chip e pulsanti esistenti.
@@ -769,7 +816,7 @@ console.log("test_card.mjs: ecocentro collassabile OK");
   };
   // Da confermare: ambra, chip warn, Segna fuori.
   let r = makeCard({ ...base, ...bidone("da_confermare", domaniAttrs) }, habixCfg);
-  assert.match(r.html, /icon habix stato-da-confermare/);
+  assert.match(r.html, /icon habix accent-colorata stato-da-confermare/);
   assert.match(r.html, /chip warn">Da confermare fuori</);
   assert.deepEqual(r.buttons.map((b) => b.label), ["Segna fuori"]);
   // Fuori con ritiro: verde, chip ok con ora, Segna ritirato/Annulla.
@@ -782,7 +829,7 @@ console.log("test_card.mjs: ecocentro collassabile OK");
       fuori_il: fuoriIeriSera.toISOString(),
     }),
   }, habixCfg);
-  assert.match(r.html, /icon habix stato-fuori/);
+  assert.match(r.html, /icon habix accent-colorata stato-fuori/);
   assert.match(r.html, /chip ok">✓ Fuori dalle 20:14 · da ritirare</);
   assert.deepEqual(r.buttons.map((b) => b.label), ["Segna ritirato", "Annulla"]);
   // Fuori solo-fuori: verde, solo Annulla (nessun ritiro inventato).
@@ -793,7 +840,7 @@ console.log("test_card.mjs: ecocentro collassabile OK");
       azione_richiesta: "nessuna", fuori_il: fuoriIeriSera.toISOString(),
     }),
   }, habixCfg);
-  assert.match(r.html, /icon habix stato-fuori/);
+  assert.match(r.html, /icon habix accent-colorata stato-fuori/);
   assert.deepEqual(r.buttons.map((b) => b.label), ["Annulla"]);
   // Ritirata/completata: blu, chip done, nessun pulsante.
   r = makeCard({
@@ -804,7 +851,7 @@ console.log("test_card.mjs: ecocentro collassabile OK");
       rifiuti_rientro: ["umido"], azione_richiesta: "nessuna",
     }),
   }, habixCfg);
-  assert.match(r.html, /icon habix stato-ritirata/);
+  assert.match(r.html, /icon habix accent-colorata stato-ritirata/);
   assert.match(r.html, /chip done">Bidone ritirato</);
   assert.equal(r.buttons.length, 0);
   // Nessun ritiro domani: neutra, nessun chip/pulsante.
@@ -813,7 +860,7 @@ console.log("test_card.mjs: ecocentro collassabile OK");
     "sensor.rifiuti_domani": ent("sensor.rifiuti_domani", "0", { rifiuti: [] }),
     ...bidone("nessuna_raccolta", {}),
   }, habixCfg);
-  assert.match(r.html, /icon habix stato-neutra/);
+  assert.match(r.html, /icon habix accent-colorata stato-neutra/);
   assert.match(r.html, /Domani non è previsto alcun ritiro/);
   assert.doesNotMatch(r.html, /class="chip/);
   assert.equal(r.buttons.length, 0);
@@ -823,17 +870,17 @@ console.log("test_card.mjs: ecocentro collassabile OK");
     "sensor.rifiuti_domani": ent("sensor.rifiuti_domani", "0", { rifiuti: [] }),
     ...bidone("unavailable", {}),
   }, habixCfg);
-  assert.match(r.html, /icon habix stato-neutra/);
+  assert.match(r.html, /icon habix accent-colorata stato-neutra/);
   // Sensore rifiuti assente: neutra, testo esistente.
   r = makeCard({}, habixCfg);
-  assert.match(r.html, /icon habix stato-neutra/);
+  assert.match(r.html, /icon habix accent-colorata stato-neutra/);
   assert.match(r.html, /Sensore rifiuti non trovato/);
   // show_bidone false con raccolta domani: ambra da esporre, niente chip.
   r = makeCard(
     { ...base, ...bidone("da_confermare", domaniAttrs) },
     { accent_style: "habix", show_bidone: false }
   );
-  assert.match(r.html, /icon habix stato-da-confermare/);
+  assert.match(r.html, /icon habix accent-colorata stato-da-confermare/);
   assert.doesNotMatch(r.html, /class="chip/);
   assert.equal(r.buttons.length, 0);
   // Classico negli stessi stati: nessuna tile/stato Habix.
@@ -848,3 +895,115 @@ console.log("test_card.mjs: ecocentro collassabile OK");
 console.log("test_card.mjs: stati Habix B OK");
 
 console.log("test_card.mjs: stile accenti Habix B OK");
+
+// Risoluzione stile: esplicito vince, auto/assente segue tema
+// (variabile CSS --habix-accent-style, poi nome tema), altrimenti
+// classico invariato. Neutra A: tile scura, chip/pulsanti colorati.
+{
+  const bidone = (state, attributes = {}) => ({
+    "sensor.bidone_raccolta": ent("sensor.bidone_raccolta", state, attributes),
+  });
+  const domaniAttrs = {
+    data_raccolta: iso(domani), rifiuti: ["umido", "plastica"],
+    rifiuti_fuori: ["umido", "plastica"], rifiuti_rientro: ["umido"],
+    azione_richiesta: "porta_fuori",
+  };
+  const tema = (theme) => ({ themes: { theme, darkMode: true } });
+  const conVar = (value, fn) => {
+    globalThis.__habixCssAccentStyle = value;
+    try { return fn(); } finally { globalThis.__habixCssAccentStyle = ""; }
+  };
+
+  // Espliciti: neutra/colorata/habix/classic.
+  let r = makeCard({ ...base, ...bidone("da_confermare", domaniAttrs) },
+    { accent_style: "neutra" });
+  assert.match(r.html, /<ha-card class="habix accent-neutra stato-da-confermare"/);
+  assert.match(r.html, /icon habix accent-neutra stato-da-confermare/);
+  assert.match(r.html, /\.icon\.habix\.accent-neutra,[\s\S]*?background: var\(--secondary-background-color, #232527\);/);
+  assert.match(r.html, /chip warn">Da confermare fuori</);
+  assert.deepEqual(r.buttons.map((b) => b.label), ["Segna fuori"]);
+  r = makeCard(base, { accent_style: "colorata" });
+  assert.match(r.html, /icon habix accent-colorata stato-da-confermare/);
+  r = makeCard(base, { accent_style: "habix" });
+  assert.match(r.html, /icon habix accent-colorata stato-da-confermare/);
+  r = makeCard(base, { accent_style: "classic" });
+  assert.match(r.html, /<ha-icon class="icon" icon="mdi:recycle"><\/ha-icon>/);
+  assert.doesNotMatch(r.html, /<ha-card class=/);
+
+  // Neutra in ogni stato: tile sempre scura, chip/pulsanti leggibili.
+  r = makeCard({
+    ...base,
+    "sensor.rifiuti_domani": ent("sensor.rifiuti_domani", "0", { rifiuti: [] }),
+    ...bidone("fuori", {
+      data_raccolta: iso(oggi), rifiuti: ["umido"], rifiuti_fuori: ["umido"],
+      rifiuti_rientro: ["umido"], azione_richiesta: "riporta_dentro",
+      fuori_il: fuoriIeriSera.toISOString(),
+    }),
+  }, { accent_style: "neutra" });
+  assert.match(r.html, /icon habix accent-neutra stato-fuori/);
+  assert.match(r.html, /chip ok">✓ Fuori dalle 20:14 · da ritirare</);
+  assert.deepEqual(r.buttons.map((b) => b.label), ["Segna ritirato", "Annulla"]);
+  r = makeCard({
+    ...base,
+    "sensor.rifiuti_domani": ent("sensor.rifiuti_domani", "0", { rifiuti: [] }),
+    ...bidone("rientrato", {
+      data_raccolta: iso(oggi), rifiuti: ["umido"],
+      rifiuti_rientro: ["umido"], azione_richiesta: "nessuna",
+    }),
+  }, { accent_style: "neutra" });
+  assert.match(r.html, /icon habix accent-neutra stato-ritirata/);
+  assert.match(r.html, /chip done">Bidone ritirato</);
+  assert.match(r.html, /ha-card\.habix\.accent-neutra\.stato-ritirata \.chip\.done \{[\s\S]*?color: #93c5fd;/);
+  r = makeCard({
+    ...base,
+    "sensor.rifiuti_domani": ent("sensor.rifiuti_domani", "0", { rifiuti: [] }),
+    ...bidone("nessuna_raccolta", {}),
+  }, { accent_style: "neutra" });
+  assert.match(r.html, /icon habix accent-neutra stato-neutra/);
+  assert.doesNotMatch(r.html, /class="chip/);
+
+  // Esplicito vince su variabile CSS e nome tema.
+  r = conVar("neutra", () =>
+    makeCard(base, { accent_style: "classic" }, tema("Habix Neutra")));
+  assert.doesNotMatch(r.html, /<ha-card class=/);
+  r = conVar("colorata", () =>
+    makeCard(base, { accent_style: "neutra" }, tema("Habix Colorata")));
+  assert.match(r.html, /accent-neutra/);
+  r = conVar("neutra", () =>
+    makeCard(base, { accent_style: "habix" }, tema("Habix Neutra")));
+  assert.match(r.html, /accent-colorata/);
+
+  // Auto/assente: variabile CSS del tema (anche con virgolette).
+  r = conVar("neutra", () => makeCard(base));
+  assert.match(r.html, /accent-neutra/);
+  r = conVar('"colorata"', () => makeCard(base, { accent_style: "auto" }));
+  assert.match(r.html, /accent-colorata/);
+  // La variabile vince sul nome tema.
+  r = conVar("neutra", () => makeCard(base, {}, tema("Habix Colorata")));
+  assert.match(r.html, /accent-neutra/);
+
+  // Auto/assente senza variabile: fallback nome tema.
+  r = makeCard(base, {}, tema("Habix Neutra"));
+  assert.match(r.html, /accent-neutra/);
+  r = makeCard(base, { accent_style: "auto" }, tema("Habix Colorata"));
+  assert.match(r.html, /accent-colorata/);
+  // Nessun tema Habix: classico invariato.
+  for (const extra of [{}, tema("default"), tema("Midnight"), tema("")]) {
+    r = makeCard(base, {}, extra);
+    assert.match(r.html, /<ha-icon class="icon" icon="mdi:recycle"><\/ha-icon>/);
+    assert.doesNotMatch(r.html, /<ha-card class=/);
+  }
+  // Valore sconosciuto: classico come prima, anche sotto tema Habix.
+  r = makeCard(base, { accent_style: "altro" }, tema("Habix Neutra"));
+  assert.doesNotMatch(r.html, /<ha-card class=/);
+
+  // Cambio tema a stati invariati: lo stile risolto e' nella firma
+  // render, la card si ridisegna da neutra a colorata e a classico.
+  const { card } = makeCard(base, {}, tema("Habix Neutra"));
+  assert.match(card.shadowRoot.innerHTML, /accent-neutra/);
+  card.hass = { states: base, callService: async () => {}, ...tema("Habix Colorata") };
+  assert.match(card.shadowRoot.innerHTML, /accent-colorata/);
+  card.hass = { states: base, callService: async () => {}, ...tema("default") };
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /<ha-card class=/);
+}
+console.log("test_card.mjs: risoluzione tema Habix A/B OK");

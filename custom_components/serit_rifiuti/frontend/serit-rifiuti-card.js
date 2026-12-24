@@ -26,10 +26,14 @@
 //   show_bidone: true                        # opzionale, false nasconde
 //                                            # chip e pulsanti bidone
 //   title: Raccolta differenziata            # opzionale
-//   accent_style: habix                      # opzionale, tile 48x48 Habix B
-//                                            # colorata per stato (render
+//   accent_style: auto                       # opzionale: auto (o assente)
+//                                            # segue il tema Habix attivo
+//                                            # (Neutra A / Colorata B);
+//                                            # neutra/colorata/classic
+//                                            # forzano lo stile; habix e'
+//                                            # l'alias legacy di colorata
+//                                            # (tile 48x48, render B
 //                                            # approvato il 24/12/2026)
-//                                            # (assente/classic = classico)
 //
 // Senza entity/entity_next/entity_bidone la card usa i nomi predefiniti
 // e, se non esistono, cerca automaticamente le entità dell'integrazione
@@ -40,7 +44,7 @@
 // serit_rifiuti.segna_bidone_fuori / segna_bidone_ritirato /
 // annulla_conferma_bidone.
 
-const CARD_VERSION = "1.8.5";
+const CARD_VERSION = "1.8.6";
 
 const ICONE = {
   plastica: "🧴",
@@ -137,6 +141,45 @@ function maiuscola(value) {
   return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
 }
 
+// Stile accenti risolto: "neutra" (Habix A), "colorata" (Habix B) o
+// "classic". Normalizza i valori accettati in configurazione, nella
+// variabile CSS del tema e nell'editor; "habix" e' l'alias legacy di
+// colorata. Ritorna null per valori assenti/sconosciuti.
+function normalizzaAccentStyle(value) {
+  if (typeof value !== "string") return null;
+  const v = value
+    .trim()
+    .toLowerCase()
+    .replace(/^["']|["']$/g, "")
+    .trim();
+  if (!v) return null;
+  if (v === "auto" || v === "automatico") return "auto";
+  if (
+    ["neutra", "neutro", "neutral", "a", "habix-neutra", "habix neutra"].includes(v)
+  )
+    return "neutra";
+  if (
+    ["colorata", "colorato", "colored", "b", "habix", "habix-colorata", "habix colorata"].includes(v)
+  )
+    return "colorata";
+  if (v === "classic" || v === "classico" || v === "classica")
+    return "classic";
+  return null;
+}
+
+// Variante dal nome del tema attivo (hass.themes.theme), fallback
+// quando il tema non espone --habix-accent-style. Solo temi Habix:
+// qualsiasi altro tema non cambia lo stile classico.
+function accentStyleDaNomeTema(nomeTema) {
+  if (typeof nomeTema !== "string") return null;
+  const v = nomeTema.trim().toLowerCase();
+  if (!v.includes("habix")) return null;
+  if (v.includes("neutr")) return "neutra";
+  // "Habix Colorata" e, per compatibilita' con l'accent_style: habix
+  // storico, un tema Habix senza variante esplicita = colorata (B).
+  return "colorata";
+}
+
 class WasteCollectionCalendarCard extends HTMLElement {
   constructor() {
     super();
@@ -222,6 +265,40 @@ class WasteCollectionCalendarCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     this._render();
+  }
+
+  // Risoluzione stile accenti: un accent_style esplicito vince sempre
+  // (neutra/colorata/habix/classic); assente o "auto" segue il tema:
+  // prima la variabile CSS --habix-accent-style esposta dal tema
+  // (letta sull'host, eredita dal tema), poi il nome del tema attivo
+  // hass.themes.theme ("Habix Neutra"/"Habix Colorata"). Senza tema
+  // Habix resta il classico invariato; un valore sconosciuto resta
+  // classico come prima. Lo stile risolto entra nelle classi della
+  // card, quindi nella firma HTML (_lastRender): cambiando tema la
+  // card si ridisegna anche a stati invariati.
+  _resolvedAccentStyle() {
+    const raw = this._config.accent_style;
+    const esplicito = normalizzaAccentStyle(raw);
+    if (esplicito && esplicito !== "auto") return esplicito;
+    const assente =
+      raw === undefined ||
+      raw === null ||
+      (typeof raw === "string" && !raw.trim());
+    if (!assente && esplicito !== "auto") return "classic";
+    try {
+      if (typeof getComputedStyle === "function") {
+        const daVariabile = normalizzaAccentStyle(
+          getComputedStyle(this).getPropertyValue("--habix-accent-style")
+        );
+        if (daVariabile && daVariabile !== "auto") return daVariabile;
+      }
+    } catch (err) {
+      // Host non ancora nel DOM o ambiente senza CSS: si passa al
+      // fallback sul nome del tema.
+    }
+    const nomeTema =
+      this._hass && this._hass.themes && this._hass.themes.theme;
+    return accentStyleDaNomeTema(nomeTema) || "classic";
   }
 
   getCardSize() {
@@ -685,15 +762,18 @@ class WasteCollectionCalendarCard extends HTMLElement {
           .join("")}</div>`
       : "";
 
-    // Colore tile Habix B per stato reale del bidone (render
-    // approvato il 24/12/2026): da_confermare ambra, fuori verde,
-    // rientrato (ritirata/completata) blu, nessuna_raccolta neutra.
-    // Senza sensore bidone classificabile (assente, unavailable,
-    // show_bidone: false) o con nessuna_raccolta ma raccolta domani
-    // di tipi senza conferma bidone, la raccolta domani da esporre
-    // resta ambra senza chip/pulsanti (degrado esistente); senza
-    // raccolta domani, o sensore rifiuti assente, tile neutra.
-    const habix = this._config.accent_style === "habix";
+    // Tile Habix per stato reale del bidone (render B approvato il
+    // 24/12/2026): in colorata da_confermare ambra, fuori verde,
+    // rientrato (ritirata/completata) blu, nessuna_raccolta neutra;
+    // in neutra la tile resta scura in ogni stato e lo stato si legge
+    // da chip/pulsanti piccoli colorati. Senza sensore bidone
+    // classificabile (assente, unavailable, show_bidone: false) o con
+    // nessuna_raccolta ma raccolta domani di tipi senza conferma
+    // bidone, la raccolta domani da esporre resta "da confermare"
+    // senza chip/pulsanti (degrado esistente); senza raccolta domani,
+    // o sensore rifiuti assente, stato neutro.
+    const accentStyle = this._resolvedAccentStyle();
+    const habix = accentStyle !== "classic";
     let statoVisivo = "neutra";
     if (statoBidone === "da_confermare") statoVisivo = "da-confermare";
     else if (statoBidone === "fuori") statoVisivo = "fuori";
@@ -716,7 +796,7 @@ class WasteCollectionCalendarCard extends HTMLElement {
           color: ${active ? "var(--success-color, #34d399)" : "var(--disabled-text-color, #7d838a)"};
           flex: 0 0 auto;
         }
-        /* Habix B (opt-in, render approvato il 24/12/2026): tile
+        /* Habix A/B (render B approvato il 24/12/2026): tile
            48x48 raggio 14, icona bianca 28, testi allineati alla
            stessa colonna; colore tile per stato reale. Solo card
            riepilogo: modale e pannolini invariati, classico invariato. */
@@ -740,6 +820,21 @@ class WasteCollectionCalendarCard extends HTMLElement {
         .icon.habix.stato-fuori { background: #1f6f63; }
         .icon.habix.stato-ritirata { background: #2f5f7f; }
         .icon.habix.stato-neutra { background: #46545e; }
+        /* Habix A neutra: stessa tile 48x48, sempre scura (#232527 o
+           sfondo secondario del tema), icona chiara; lo stato resta
+           leggibile da chip e pulsanti piccoli colorati qui sotto. */
+        .icon.habix.accent-neutra,
+        .icon.habix.accent-neutra.stato-da-confermare,
+        .icon.habix.accent-neutra.stato-fuori,
+        .icon.habix.accent-neutra.stato-ritirata,
+        .icon.habix.accent-neutra.stato-neutra {
+          background: var(--secondary-background-color, #232527);
+          border: 1px solid var(--divider-color, rgba(255,255,255,.09));
+          color: #fff;
+        }
+        ha-card.habix.accent-neutra.stato-ritirata .chip.done {
+          background: rgba(96, 165, 250, 0.16); color: #93c5fd;
+        }
         .icon.habix ha-icon {
           --mdc-icon-size: 28px; width: 28px; height: 28px;
           color: #fff; display: block;
@@ -908,10 +1003,10 @@ class WasteCollectionCalendarCard extends HTMLElement {
           color: var(--primary-text-color); font: inherit; font-weight: 760; cursor: pointer;
         }
       </style>
-      <ha-card${habix ? ` class="habix stato-${statoVisivo}"` : ""} aria-label="${escapeHtml(this._config.title)}. Tieni premuto per le prossime raccolte">
+      <ha-card${habix ? ` class="habix accent-${accentStyle} stato-${statoVisivo}"` : ""} aria-label="${escapeHtml(this._config.title)}. Tieni premuto per le prossime raccolte">
         <div class="row">
           ${habix
-            ? `<span class="icon habix stato-${statoVisivo}"><ha-icon icon="mdi:recycle"></ha-icon></span>`
+            ? `<span class="icon habix accent-${accentStyle} stato-${statoVisivo}"><ha-icon icon="mdi:recycle"></ha-icon></span>`
             : `<ha-icon class="icon" icon="mdi:recycle"></ha-icon>`}
           <div class="texts">
             <div class="title">${escapeHtml(this._config.title)}</div>
@@ -985,8 +1080,16 @@ class WasteCollectionCalendarCardEditor extends HTMLElement {
     const config = { ...this._config };
     for (const key of ["entity", "title", "accent_style"]) {
       const v = typeof value[key] === "string" ? value[key].trim() : value[key];
-      // Classico = default: la chiave sparisce, config esistenti pulite.
-      if (v && !(key === "accent_style" && v !== "habix")) config[key] = v;
+      if (key === "accent_style") {
+        // Automatico = chiave assente (segue il tema). Neutra,
+        // Colorata e Classico sono espliciti e vanno salvati: senza
+        // chiave la card seguirebbe il tema, quindi anche "classic"
+        // deve restare scritto. L'alias legacy habix si normalizza
+        // in colorata, stesso stile.
+        const stile = normalizzaAccentStyle(v);
+        if (stile && stile !== "auto") config[key] = stile;
+        else delete config[key];
+      } else if (v) config[key] = v;
       else delete config[key];
     }
     this._config = config;
@@ -1000,10 +1103,20 @@ class WasteCollectionCalendarCardEditor extends HTMLElement {
   }
 
   _render() {
+    const rawStile = this._config.accent_style;
+    const stileNorm = normalizzaAccentStyle(rawStile);
     const data = {
       entity: this._config.entity || "",
       title: this._config.title || "",
-      accent_style: this._config.accent_style === "habix" ? "habix" : "classic",
+      // Assente/auto = Automatico (tema); habix legacy = Colorata;
+      // valore sconosciuto = Classico, come lo rende la card.
+      accent_style:
+        stileNorm ||
+        (rawStile === undefined ||
+        rawStile === null ||
+        (typeof rawStile === "string" && !rawStile.trim())
+          ? "auto"
+          : "classic"),
     };
     this.shadowRoot.innerHTML = `
       <style>
@@ -1040,8 +1153,10 @@ class WasteCollectionCalendarCardEditor extends HTMLElement {
             select: {
               mode: "dropdown",
               options: [
+                { value: "auto", label: "Automatico (tema)" },
+                { value: "neutra", label: "Neutra" },
+                { value: "colorata", label: "Colorata" },
                 { value: "classic", label: "Classico" },
-                { value: "habix", label: "Habix B" },
               ],
             },
           },
@@ -1069,8 +1184,10 @@ class WasteCollectionCalendarCardEditor extends HTMLElement {
       <div class="field">
         <label for="accent_style">Stile accenti</label>
         <select id="accent_style">
+          <option value="auto"${data.accent_style === "auto" ? " selected" : ""}>Automatico (tema)</option>
+          <option value="neutra"${data.accent_style === "neutra" ? " selected" : ""}>Neutra</option>
+          <option value="colorata"${data.accent_style === "colorata" ? " selected" : ""}>Colorata</option>
           <option value="classic"${data.accent_style === "classic" ? " selected" : ""}>Classico</option>
-          <option value="habix"${data.accent_style === "habix" ? " selected" : ""}>Habix B</option>
         </select>
       </div>`;
     host.querySelectorAll("input, select").forEach((input) =>
@@ -1079,7 +1196,7 @@ class WasteCollectionCalendarCardEditor extends HTMLElement {
           entity: host.querySelector("#entity").value,
           title: host.querySelector("#title").value,
           accent_style:
-            (host.querySelector("#accent_style") || {}).value || "classic",
+            (host.querySelector("#accent_style") || {}).value || "auto",
         })
       )
     );

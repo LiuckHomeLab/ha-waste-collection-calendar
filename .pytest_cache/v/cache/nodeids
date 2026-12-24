@@ -32,5 +32,16 @@
   "tests/test_ics.py::test_ics_escaping_and_folding",
   "tests/test_ics.py::test_ics_filename_and_naive_dtstamp",
   "tests/test_ics.py::test_ics_structure_and_events",
-  "tests/test_ics.py::test_ics_uid_stable_no_duplicates"
+  "tests/test_ics.py::test_ics_uid_stable_no_duplicates",
+  "tests/test_phone_api.py::ActionsTest::test_mark_out_idempotent_then_returned_after_collection",
+  "tests/test_phone_api.py::ActionsTest::test_mark_out_too_early_rejected",
+  "tests/test_phone_api.py::ActionsTest::test_only_out_type_no_return",
+  "tests/test_phone_api.py::ActionsTest::test_overdue_return_within_grace",
+  "tests/test_phone_api.py::ActionsTest::test_returned_before_out_rejected",
+  "tests/test_phone_api.py::ActionsTest::test_returned_idempotent_when_cycle_closed",
+  "tests/test_phone_api.py::SummaryTest::test_eve_da_mettere_fuori",
+  "tests/test_phone_api.py::SummaryTest::test_future_collection_not_yet_actionable",
+  "tests/test_phone_api.py::SummaryTest::test_labels_and_type_view",
+  "tests/test_phone_api.py::SummaryTest::test_no_collection_and_no_data",
+  "tests/test_phone_api.py::SummaryTest::test_out_types_emptied_means_nessuna"
 ]

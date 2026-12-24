@@ -1,1 +1,4 @@
-{}
+{
+  "tests/test_ecocentri.py": true,
+  "tests/test_gespa.py": true
+}
