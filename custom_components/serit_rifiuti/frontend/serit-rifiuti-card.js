@@ -26,6 +26,8 @@
 //   show_bidone: true                        # opzionale, false nasconde
 //                                            # chip e pulsanti bidone
 //   title: Raccolta differenziata            # opzionale
+//   accent_style: habix                      # opzionale, tile blu Habix B
+//                                            # (assente/classic = classico)
 //
 // Senza entity/entity_next/entity_bidone la card usa i nomi predefiniti
 // e, se non esistono, cerca automaticamente le entità dell'integrazione
@@ -36,7 +38,7 @@
 // serit_rifiuti.segna_bidone_fuori / segna_bidone_ritirato /
 // annulla_conferma_bidone.
 
-const CARD_VERSION = "1.8.3";
+const CARD_VERSION = "1.8.4";
 
 const ICONE = {
   plastica: "🧴",
@@ -694,6 +696,16 @@ class WasteCollectionCalendarCard extends HTMLElement {
           color: ${active ? "var(--success-color, #34d399)" : "var(--disabled-text-color, #7d838a)"};
           flex: 0 0 auto;
         }
+        /* Habix B (opt-in): stessa impronta 40x40 dell'icona classica,
+           tile quadrata arrotondata blu sobrio pieno, icona bianca. */
+        .icon.habix {
+          width: 40px; height: 40px; border-radius: 12px;
+          background: #2f5f7f; color: #fff;
+          display: grid; place-items: center; box-sizing: border-box;
+        }
+        .icon.habix ha-icon {
+          --mdc-icon-size: 26px; color: #fff; display: block;
+        }
         .texts { min-width: 0; }
         .title {
           font-size: 14px; font-weight: 700;
@@ -843,7 +855,9 @@ class WasteCollectionCalendarCard extends HTMLElement {
       </style>
       <ha-card aria-label="${escapeHtml(this._config.title)}. Tieni premuto per le prossime raccolte">
         <div class="row">
-          <ha-icon class="icon" icon="mdi:recycle"></ha-icon>
+          ${this._config.accent_style === "habix"
+            ? `<span class="icon habix"><ha-icon icon="mdi:recycle"></ha-icon></span>`
+            : `<ha-icon class="icon" icon="mdi:recycle"></ha-icon>`}
           <div class="texts">
             <div class="title">${escapeHtml(this._config.title)}</div>
             <div class="main">${escapeHtml(main)}</div>
@@ -889,8 +903,8 @@ class WasteCollectionCalendarCard extends HTMLElement {
   }
 }
 
-// Editor visivo semplice: sensore rifiuti e titolo, le due opzioni
-// che servono davvero. Le altre opzioni YAML (entity_next,
+// Editor visivo semplice: sensore rifiuti, titolo e stile accenti,
+// le opzioni che servono davvero. Le altre opzioni YAML (entity_next,
 // entity_bidone, pulsanti, show_bidone) restano nella configurazione
 // senza essere toccate. Sensore o titolo vuoti = scelta automatica /
 // titolo predefinito, quindi la chiave viene tolta.
@@ -914,9 +928,10 @@ class WasteCollectionCalendarCardEditor extends HTMLElement {
 
   _emit(value) {
     const config = { ...this._config };
-    for (const key of ["entity", "title"]) {
+    for (const key of ["entity", "title", "accent_style"]) {
       const v = typeof value[key] === "string" ? value[key].trim() : value[key];
-      if (v) config[key] = v;
+      // Classico = default: la chiave sparisce, config esistenti pulite.
+      if (v && !(key === "accent_style" && v !== "habix")) config[key] = v;
       else delete config[key];
     }
     this._config = config;
@@ -933,18 +948,19 @@ class WasteCollectionCalendarCardEditor extends HTMLElement {
     const data = {
       entity: this._config.entity || "",
       title: this._config.title || "",
+      accent_style: this._config.accent_style === "habix" ? "habix" : "classic",
     };
     this.shadowRoot.innerHTML = `
       <style>
         .field { display: grid; gap: 4px; margin-bottom: 12px; }
         label { font-size: 14px; color: var(--primary-text-color); }
-        input {
+        input, select {
           width: 100%; box-sizing: border-box; padding: 10px;
           border: 1px solid var(--divider-color, rgba(255,255,255,.09)); border-radius: 12px; outline: none;
           background: var(--card-background-color, #141516);
           color: var(--primary-text-color); font: inherit;
         }
-        input:focus { border-color: #4a7d8f; }
+        input:focus, select:focus { border-color: #4a7d8f; }
         .note { font-size: 13px; color: var(--secondary-text-color); margin: 0; }
       </style>
       <div id="form"></div>
@@ -962,6 +978,19 @@ class WasteCollectionCalendarCardEditor extends HTMLElement {
           selector: { entity: { domain: "sensor" } },
         },
         { name: "title", label: "Titolo", selector: { text: {} } },
+        {
+          name: "accent_style",
+          label: "Stile accenti",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "classic", label: "Classico" },
+                { value: "habix", label: "Habix B" },
+              ],
+            },
+          },
+        },
       ];
       form.computeLabel = (field) => field.label || field.name;
       form.addEventListener("value-changed", (event) =>
@@ -981,12 +1010,21 @@ class WasteCollectionCalendarCardEditor extends HTMLElement {
         <label for="title">Titolo</label>
         <input id="title" value="${escapeHtml(data.title)}"
           placeholder="Raccolta differenziata">
+      </div>
+      <div class="field">
+        <label for="accent_style">Stile accenti</label>
+        <select id="accent_style">
+          <option value="classic"${data.accent_style === "classic" ? " selected" : ""}>Classico</option>
+          <option value="habix"${data.accent_style === "habix" ? " selected" : ""}>Habix B</option>
+        </select>
       </div>`;
-    host.querySelectorAll("input").forEach((input) =>
+    host.querySelectorAll("input, select").forEach((input) =>
       input.addEventListener("change", () =>
         this._emit({
           entity: host.querySelector("#entity").value,
           title: host.querySelector("#title").value,
+          accent_style:
+            (host.querySelector("#accent_style") || {}).value || "classic",
         })
       )
     );

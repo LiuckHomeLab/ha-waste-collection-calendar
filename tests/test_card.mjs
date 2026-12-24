@@ -62,6 +62,15 @@ class FakeHost {
     this._inputs = [
       ...html.matchAll(/<input id="(\w+)" value="([^"]*)"/g),
     ].map((m) => new FakeInput(m[1], m[2]));
+    const select = html.match(
+      /<select id="(\w+)">([\s\S]*?)<\/select>/
+    );
+    if (select) {
+      const selected = select[2].match(/<option value="(\w+)" selected>/);
+      this._inputs.push(
+        new FakeInput(select[1], selected ? selected[1] : "classic")
+      );
+    }
   }
   get innerHTML() {
     return this._html || "";
@@ -70,7 +79,7 @@ class FakeHost {
     return (this._inputs || []).find((i) => `#${i.id}` === selector) || null;
   }
   querySelectorAll(selector) {
-    if (selector === "input") return this._inputs || [];
+    if (selector.includes("input")) return this._inputs || [];
     return [];
   }
   appendChild() {}
@@ -682,3 +691,48 @@ console.log("test_card.mjs: pannolini OK");
   assert.match(card.shadowRoot.innerHTML, /Automatico da PDF/);
 }
 console.log("test_card.mjs: ecocentro collassabile OK");
+
+// Stile accenti Habix B: opt-in, classico invariato senza opzione.
+{
+  const classic = makeCard(base);
+  assert.match(classic.html, /<ha-icon class="icon" icon="mdi:recycle"><\/ha-icon>/);
+  assert.doesNotMatch(classic.html, /class="icon habix"/);
+  const invalido = makeCard(base, { accent_style: "altro" });
+  assert.doesNotMatch(invalido.html, /class="icon habix"/);
+  const habix = makeCard(base, { accent_style: "habix" });
+  assert.match(
+    habix.html,
+    /<span class="icon habix"><ha-icon icon="mdi:recycle"><\/ha-icon><\/span>/
+  );
+  assert.match(habix.html, /\.icon\.habix \{[\s\S]*?width: 40px; height: 40px; border-radius: 12px;[\s\S]*?background: #2f5f7f; color: #fff;/);
+  assert.match(habix.html, /\.icon\.habix ha-icon \{[\s\S]*?--mdc-icon-size: 26px; color: #fff;/);
+  // Testi invariati rispetto al classico.
+  assert.match(habix.html, /Raccolta differenziata/);
+  assert.match(habix.html, /Stasera porta fuori:/);
+  // Editor: selettore presente, habix salvato, classico rimuove la chiave.
+  const editor = CardClass.getConfigElement();
+  editor.setConfig({
+    type: "custom:waste-collection-calendar-card",
+    show_bidone: false,
+  });
+  editor.hass = { states: base };
+  let host = editor.shadowRoot._host;
+  assert.equal(host.querySelector("#accent_style").value, "classic");
+  host.querySelector("#accent_style").value = "habix";
+  host.querySelector("#accent_style").change();
+  assert.deepEqual(editor._dispatched.detail.config, {
+    type: "custom:waste-collection-calendar-card",
+    show_bidone: false,
+    accent_style: "habix",
+  });
+  editor.setConfig(editor._dispatched.detail.config);
+  host = editor.shadowRoot._host;
+  assert.equal(host.querySelector("#accent_style").value, "habix");
+  host.querySelector("#accent_style").value = "classic";
+  host.querySelector("#accent_style").change();
+  assert.deepEqual(editor._dispatched.detail.config, {
+    type: "custom:waste-collection-calendar-card",
+    show_bidone: false,
+  });
+}
+console.log("test_card.mjs: stile accenti Habix B OK");
