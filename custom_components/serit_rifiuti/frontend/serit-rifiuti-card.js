@@ -44,7 +44,7 @@
 // serit_rifiuti.segna_bidone_fuori / segna_bidone_ritirato /
 // annulla_conferma_bidone.
 
-const CARD_VERSION = "1.8.6";
+const CARD_VERSION = "1.8.7";
 
 const ICONE = {
   plastica: "🧴",
@@ -162,6 +162,8 @@ function normalizzaAccentStyle(value) {
     ["colorata", "colorato", "colored", "b", "habix", "habix-colorata", "habix colorata"].includes(v)
   )
     return "colorata";
+  if (["originale", "original", "habix-originale", "habix originale"].includes(v))
+    return "originale";
   if (v === "classic" || v === "classico" || v === "classica")
     return "classic";
   return null;
@@ -175,6 +177,7 @@ function accentStyleDaNomeTema(nomeTema) {
   const v = nomeTema.trim().toLowerCase();
   if (!v.includes("habix")) return null;
   if (v.includes("neutr")) return "neutra";
+  if (v.includes("original")) return "originale";
   // "Habix Colorata" e, per compatibilita' con l'accent_style: habix
   // storico, un tema Habix senza variante esplicita = colorata (B).
   return "colorata";
@@ -773,7 +776,7 @@ class WasteCollectionCalendarCard extends HTMLElement {
     // senza chip/pulsanti (degrado esistente); senza raccolta domani,
     // o sensore rifiuti assente, stato neutro.
     const accentStyle = this._resolvedAccentStyle();
-    const habix = accentStyle !== "classic";
+    const habix = accentStyle === "neutra" || accentStyle === "colorata";
     let statoVisivo = "neutra";
     if (statoBidone === "da_confermare") statoVisivo = "da-confermare";
     else if (statoBidone === "fuori") statoVisivo = "fuori";
@@ -1082,7 +1085,7 @@ class WasteCollectionCalendarCardEditor extends HTMLElement {
       const v = typeof value[key] === "string" ? value[key].trim() : value[key];
       if (key === "accent_style") {
         // Automatico = chiave assente (segue il tema). Neutra,
-        // Colorata e Classico sono espliciti e vanno salvati: senza
+        // Colorata, Originale e Classico sono espliciti: senza
         // chiave la card seguirebbe il tema, quindi anche "classic"
         // deve restare scritto. L'alias legacy habix si normalizza
         // in colorata, stesso stile.
@@ -1156,6 +1159,7 @@ class WasteCollectionCalendarCardEditor extends HTMLElement {
                 { value: "auto", label: "Automatico (tema)" },
                 { value: "neutra", label: "Neutra" },
                 { value: "colorata", label: "Colorata" },
+                { value: "originale", label: "Originale" },
                 { value: "classic", label: "Classico" },
               ],
             },
@@ -1187,6 +1191,7 @@ class WasteCollectionCalendarCardEditor extends HTMLElement {
           <option value="auto"${data.accent_style === "auto" ? " selected" : ""}>Automatico (tema)</option>
           <option value="neutra"${data.accent_style === "neutra" ? " selected" : ""}>Neutra</option>
           <option value="colorata"${data.accent_style === "colorata" ? " selected" : ""}>Colorata</option>
+          <option value="originale"${data.accent_style === "originale" ? " selected" : ""}>Originale</option>
           <option value="classic"${data.accent_style === "classic" ? " selected" : ""}>Classico</option>
         </select>
       </div>`;

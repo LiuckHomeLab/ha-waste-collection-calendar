@@ -929,6 +929,9 @@ console.log("test_card.mjs: stile accenti Habix B OK");
   r = makeCard(base, { accent_style: "classic" });
   assert.match(r.html, /<ha-icon class="icon" icon="mdi:recycle"><\/ha-icon>/);
   assert.doesNotMatch(r.html, /<ha-card class=/);
+  r = makeCard(base, { accent_style: "originale" });
+  assert.match(r.html, /<ha-icon class="icon" icon="mdi:recycle"><\/ha-icon>/);
+  assert.doesNotMatch(r.html, /<ha-card class=/);
 
   // Neutra in ogni stato: tile sempre scura, chip/pulsanti leggibili.
   r = makeCard({
@@ -987,6 +990,10 @@ console.log("test_card.mjs: stile accenti Habix B OK");
   assert.match(r.html, /accent-neutra/);
   r = makeCard(base, { accent_style: "auto" }, tema("Habix Colorata"));
   assert.match(r.html, /accent-colorata/);
+  r = conVar("originale", () => makeCard(base, {}, tema("Habix Colorata")));
+  assert.doesNotMatch(r.html, /<ha-card class=/);
+  r = makeCard(base, {}, tema("Habix Originale"));
+  assert.doesNotMatch(r.html, /<ha-card class=/);
   // Nessun tema Habix: classico invariato.
   for (const extra of [{}, tema("default"), tema("Midnight"), tema("")]) {
     r = makeCard(base, {}, extra);
@@ -1006,4 +1013,4 @@ console.log("test_card.mjs: stile accenti Habix B OK");
   card.hass = { states: base, callService: async () => {}, ...tema("default") };
   assert.doesNotMatch(card.shadowRoot.innerHTML, /<ha-card class=/);
 }
-console.log("test_card.mjs: risoluzione tema Habix A/B OK");
+console.log("test_card.mjs: risoluzione tema Habix A/B/Originale OK");
